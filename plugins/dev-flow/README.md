@@ -8,6 +8,7 @@ One development flow for any code change, plus the three skills that enforce its
 | `falsify` | Two modes. **Mode 1** red-teams a *design* before code exists — enumerate assumptions, rank by blast radius, probe the load-bearing ones. **Mode 2** red-teams a *fix* before it merges. |
 | `ship` | Drives a branch to a mergeable PR: creates it, loops CI, classifies flaky vs real failures, keeps an audit log. Never merges — stops at a merge-readiness report. |
 | `babysit-pr` | The monitor/fix loop `ship` composes with. Freshness preflight every iteration, review-comment triage, conflict handling. |
+| `creating-verify-skills` | Generates a project-local `verify-<app>` skill: a driver that launches the app, drives it as a user, screenshots every mapped screen and state, and prints a Verified / Not verified report. User-invoked only. |
 
 ## The idea
 
