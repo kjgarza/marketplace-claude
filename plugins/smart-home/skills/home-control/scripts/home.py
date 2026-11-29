@@ -85,37 +85,27 @@ def cmd_lights(args):
     return {"results": results}
 
 
+def _multi_room_targets():
+    """Speaker groups for multi-room playback; individual speakers when there are none."""
+    devices = discovery.discover_all()
+    groups = [d for d in devices if d["type"] == "cast" and "group" in d.get("model", "").lower()]
+    return groups if groups else discovery.match_device(devices, "all-speakers")
+
+
+def _is_all_speakers(device):
+    return device.lower() in ("all-speakers", "all-cast", "all")
+
+
 def cmd_cast(args):
     if args.action == "play":
-        if args.device.lower() in ("all-speakers", "all-cast", "all"):
-            # Use speaker groups for multi-room; fall back to individual devices
-            devices = discovery.discover_all()
-            groups = [d for d in devices if d["type"] == "cast" and "group" in d.get("model", "").lower()]
-            if groups:
-                results = []
-                for g in groups:
-                    r = cast.play_stream(g["name"], url=args.url, stream=args.stream)
-                    results.append(r)
-                return {"results": results}
-            # No groups found, try individual speakers
-            speakers = discovery.match_device(devices, "all-speakers")
-            results = []
-            for d in speakers:
-                r = cast.play_stream(d["name"], url=args.url, stream=args.stream)
-                results.append(r)
-            return {"results": results}
+        if _is_all_speakers(args.device):
+            return {"results": [cast.play_stream(d["name"], url=args.url, stream=args.stream)
+                                for d in _multi_room_targets()]}
         return cast.play_stream(args.device, url=args.url, stream=args.stream)
 
     elif args.action == "stop":
-        if args.device.lower() in ("all-speakers", "all-cast", "all"):
-            devices = discovery.discover_all()
-            groups = [d for d in devices if d["type"] == "cast" and "group" in d.get("model", "").lower()]
-            targets = groups if groups else discovery.match_device(devices, "all-speakers")
-            results = []
-            for d in targets:
-                r = cast.stop(d["name"])
-                results.append(r)
-            return {"results": results}
+        if _is_all_speakers(args.device):
+            return {"results": [cast.stop(d["name"]) for d in _multi_room_targets()]}
         return cast.stop(args.device)
 
     elif args.action == "pause":

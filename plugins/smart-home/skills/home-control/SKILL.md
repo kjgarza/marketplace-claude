@@ -56,13 +56,13 @@ uv run home.py spotify --action volume --volume 30 [--device NAME]
 - `--query` searches playlists and plays the top result; report the playlist name it returns.
 - `--uri` takes `spotify:` URIs or `open.spotify.com` links.
 - First-time setup (developer app, client ID, login): see `references/spotify-setup.md`. A `not logged in` or `no Spotify client ID` error means setup is incomplete; follow that file.
-- `no Spotify device matching`: Cast speakers and groups appear in Spotify's device list only after being picked once in a Spotify app. Tell the user to pick it once from Spotify's device menu, then retry. The error lists the devices that are available.
+- `no Spotify device matching`: Spotify lists a Cast speaker or group only while it holds a Spotify session. It drops off once something else takes the speaker over (radio, `say`, another app) or it idles. Tell the user to wake it: pick it in Spotify's device menu, or say "Hey Google, play <music> on Spotify on <speaker>". Then retry. The error lists the devices that are available now.
 
 ### Spoken announcements
 ```bash
 uv run home.py say --device NAME --text "Dinner is ready" [--voice Samantha]
 ```
-Renders speech with macOS `say` and plays it on the speaker over the LAN. macOS only. It takes over the speaker: whatever was playing there stops, so resume Spotify afterwards with `spotify --action resume` if it was playing before.
+Renders speech with macOS `say` and plays it on the speaker over the LAN. macOS only. It takes over the speaker: whatever was playing there stops, and a Spotify session on that speaker (or a group it belongs to) ends, so Spotify cannot simply resume there. Warn the user before announcing over music they are listening to.
 
 ## Known devices
 

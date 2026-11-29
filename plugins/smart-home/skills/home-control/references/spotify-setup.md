@@ -34,7 +34,7 @@ Scopes requested: `user-read-playback-state`, `user-modify-playback-state`, `use
 
 ## 4. Make Cast speakers visible
 
-Spotify lists a Google Cast speaker or group as a device only after it has been selected once in a Spotify app (desktop or phone: device menu → pick the speaker). After that it shows up in `spotify --action devices` with type `CastAudio`, and `transfer` / `play --device` work on it.
+Spotify lists a Google Cast speaker or group (type `CastAudio`) only while it holds a Spotify session. To wake one, pick it in a Spotify app's device menu or ask Google Assistant to play Spotify on it. While listed, `transfer` and `play --device` work on it. It drops off the list once another app takes the speaker over (radio, `say`) or it idles.
 
 ## Verify
 

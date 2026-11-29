@@ -94,6 +94,16 @@ def test_spotify_pick_device_missing_returns_none():
     assert spotify.pick_device(SPOTIFY_DEVICES, "garage") is None
 
 
+def test_spotify_devices_raises_on_api_error(monkeypatch):
+    monkeypatch.setattr(spotify, "api", lambda method, path, body=None: {"error": 401, "detail": "expired"})
+    try:
+        spotify.devices()
+    except spotify.SpotifyError as e:
+        assert "401" in str(e)
+    else:
+        raise AssertionError("devices() swallowed an API error")
+
+
 def test_spotify_play_body_track_uses_uris():
     assert spotify.play_body("spotify:track:123") == {"uris": ["spotify:track:123"]}
 

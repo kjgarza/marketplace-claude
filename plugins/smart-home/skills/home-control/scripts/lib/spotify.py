@@ -168,7 +168,11 @@ def play_body(uri_or_url):
 # --- commands -------------------------------------------------------------
 
 def devices():
-    return api("GET", "/me/player/devices").get("devices", [])
+    r = api("GET", "/me/player/devices")
+    if "error" in r:
+        # Surface auth/API failures instead of reporting "no matching device".
+        raise SpotifyError(f"device list failed ({r['error']}): {r['detail']}")
+    return r.get("devices", [])
 
 
 def _device_or_error(name):
