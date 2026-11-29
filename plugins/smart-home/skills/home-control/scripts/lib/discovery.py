@@ -21,12 +21,14 @@ def _get_local_subnet():
         # Assume /24 subnet
         return ipaddress.IPv4Network(f"{local_ip()}/24", strict=False)
     except OSError:
-        return ipaddress.IPv4Network("192.168.178.0/24")
+        return None  # no network route: skip the Yeelight scan rather than guess a subnet
 
 
 def _scan_yeelight(subnet, timeout=1, max_workers=50):
     """Scan subnet for Yeelight bulbs on port 55443."""
     devices = []
+    if subnet is None:
+        return devices
 
     def _probe(ip_str):
         if yeelight.probe(ip_str, timeout=timeout):

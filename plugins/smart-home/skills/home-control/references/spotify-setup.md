@@ -15,11 +15,19 @@ Copy the **Client ID** from the app's Basic Information page. The client secret 
 
 ## 2. Store the client ID
 
+Put it in the home's env file, `~/.config/home-control/.env` (directory overridable with `HOME_CONTROL_CONFIG_DIR`):
+
+```bash
+SPOTIFY_CLIENT_ID=<CLIENT_ID>
+```
+
+Or let the CLI write that line (file mode 600):
+
 ```bash
 uv run home.py spotify --action set-client-id --value <CLIENT_ID>
 ```
 
-Saved to `~/.config/home-control/spotify.json` (mode 600). `SPOTIFY_CLIENT_ID` in the environment overrides it.
+A `SPOTIFY_CLIENT_ID` variable in the process environment overrides the file.
 
 ## 3. Log in
 

@@ -18,7 +18,8 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-CONFIG_FILE = os.path.expanduser("~/.config/home-control/spotify.json")
+from . import config
+
 TOKEN_FILE = os.path.expanduser("~/.cache/home-control/spotify_token.json")
 REDIRECT_URI = "http://127.0.0.1:8888/callback"
 CALLBACK_PORT = 8888  # must match the redirect URI registered on the Spotify app
@@ -50,16 +51,15 @@ def _save(path, data):
 
 
 def client_id():
-    cid = os.environ.get("SPOTIFY_CLIENT_ID") or _load(CONFIG_FILE).get("client_id")
+    cid = config.get("SPOTIFY_CLIENT_ID")
     if not cid:
-        raise SpotifyError("no Spotify client ID: run `home.py spotify --action set-client-id --value <ID>`"
+        raise SpotifyError(f"no Spotify client ID: set SPOTIFY_CLIENT_ID in {config.ENV_FILE}"
                            " (see references/spotify-setup.md)")
     return cid
 
 
 def set_client_id(cid):
-    _save(CONFIG_FILE, {"client_id": cid.strip()})
-    return {"status": "ok", "config": CONFIG_FILE}
+    return {"status": "ok", "env_file": config.set_env_value("SPOTIFY_CLIENT_ID", cid.strip())}
 
 
 def _token_request(data):

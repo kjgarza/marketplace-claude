@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["pychromecast"]
+# dependencies = ["pychromecast", "tomli; python_version < '3.11'"]
 # ///
 """Unified home control CLI. All output is JSON.
 
@@ -12,7 +12,7 @@ Python is active.
 import argparse
 import json
 
-from lib import cast, discovery, spotify, tts, yeelight
+from lib import cast, config, discovery, music, spotify, tts, yeelight
 
 
 def cmd_discover(args):
@@ -86,14 +86,17 @@ def cmd_lights(args):
 
 
 def _multi_room_targets():
-    """Speaker groups for multi-room playback; individual speakers when there are none."""
+    """The home's `everywhere` device; else speaker groups; else every speaker."""
+    everywhere = config.load_home()["defaults"].get("everywhere")
+    if everywhere:
+        return [{"name": everywhere}]
     devices = discovery.discover_all()
     groups = [d for d in devices if d["type"] == "cast" and "group" in d.get("model", "").lower()]
     return groups if groups else discovery.match_device(devices, "all-speakers")
 
 
 def _is_all_speakers(device):
-    return device.lower() in ("all-speakers", "all-cast", "all")
+    return device.lower() in music.EVERYWHERE
 
 
 def cmd_cast(args):
@@ -158,6 +161,27 @@ def cmd_say(args):
     return tts.speak(args.device, args.text, voice=args.voice)
 
 
+def cmd_config(args):
+    if args.init:
+        devices = discovery.discover_all(use_cache=False)
+        if discovery.LAST_ERRORS:
+            return {"error": "scan failed; not writing home.toml", "errors": discovery.LAST_ERRORS}
+        return config.write_home(devices)
+    home = config.load_home()
+    home["env_file"] = config.ENV_FILE
+    home["spotify_client_id_set"] = bool(config.get("SPOTIFY_CLIENT_ID"))
+    if not home["configured"]:
+        home["hint"] = "no home.toml yet: run `home.py config --init` to create it from a network scan"
+    return home
+
+
+def cmd_play(args):
+    if not (args.query or args.uri or args.stream):
+        return {"error": "play needs --query, --uri or --stream"}
+    return music.play(query=args.query, uri=args.uri, stream=args.stream,
+                      device=args.device or "everywhere", home=config.load_home())
+
+
 def main():
     parser = argparse.ArgumentParser(description="Home device control CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -202,6 +226,17 @@ def main():
     p_say.add_argument("--text", required=True, help="Text to speak")
     p_say.add_argument("--voice", help="macOS voice name (`say -v ?` lists them)")
 
+    # play (music: default source first, SomaFM fallback)
+    p_play = sub.add_parser("play", help="Play music: Spotify first (default), SomaFM radio as fallback")
+    p_play.add_argument("--query", help="What to play, e.g. 'japanese jazz' (Spotify playlist search / SomaFM genre)")
+    p_play.add_argument("--uri", help="Specific Spotify URI or open.spotify.com link")
+    p_play.add_argument("--stream", help="Force SomaFM: channel or genre keyword")
+    p_play.add_argument("--device", help="Speaker or group (fuzzy); default: the home's `everywhere` device")
+
+    # config
+    p_config = sub.add_parser("config", help="Show this home's config (home.toml, .env status)")
+    p_config.add_argument("--init", action="store_true", help="Create home.toml from a network scan")
+
     args = parser.parse_args()
 
     dispatch = {
@@ -211,6 +246,8 @@ def main():
         "cast": cmd_cast,
         "spotify": cmd_spotify,
         "say": cmd_say,
+        "play": cmd_play,
+        "config": cmd_config,
     }
 
     try:
