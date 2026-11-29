@@ -8,7 +8,7 @@ EVERYWHERE = ("everywhere", "all-speakers", "all-cast", "all")
 def resolve_device(device, home):
     """Map "everywhere" to the home's configured group; leave other names as given."""
     if device and device.lower() in EVERYWHERE:
-        return home["defaults"].get("everywhere") or device
+        return home["defaults"].get("everywhere")  # None when the home has none configured
     return device
 
 
@@ -22,7 +22,11 @@ def stream_for_query(query):
 
 
 def _somafm(device, stream, query, reason=None):
-    channel = stream or stream_for_query(query)
+    if stream:
+        hit = cast.resolve_stream(stream)
+        channel = hit[0] if hit else stream  # report the channel, not the genre keyword
+    else:
+        channel = stream_for_query(query)
     if channel is None:
         return {"error": f"no SomaFM channel matches {query!r}", "fallback_reason": reason,
                 "hint": "pick the closest channel from references/somafm-channels.md and rerun with --stream"}
@@ -37,7 +41,8 @@ def play(query=None, uri=None, stream=None, device=None, home=None):
     """Play music on a device. Returns the result plus `source` and, after a fallback, why."""
     device = resolve_device(device, home)
     if not device:
-        return {"error": "no device given and no `everywhere` default in home.toml"}
+        return {"error": "no device given and no `everywhere` default in home.toml:"
+                         " set defaults.everywhere in home.toml or pass --device"}
     if stream or home["defaults"].get("music") == "somafm":
         return _somafm(device, stream, query)
     try:
@@ -49,4 +54,7 @@ def play(query=None, uri=None, stream=None, device=None, home=None):
         return result
     if uri and not query:
         return result  # a specific Spotify item has no radio equivalent
-    return _somafm(device, None, query, reason=str(result["error"]))
+    reason = str(result["error"])
+    if result.get("detail"):
+        reason += f": {result['detail']}"
+    return _somafm(device, None, query, reason=reason)

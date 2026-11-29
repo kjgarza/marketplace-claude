@@ -41,8 +41,8 @@ uv run home.py play --query "japanese jazz" [--device NAME]
 uv run home.py play --uri spotify:playlist:ID [--device NAME]
 uv run home.py play --stream ambient [--device NAME]        # force SomaFM radio
 ```
-- Without `--device`, plays on the home's `everywhere` device. `--device everywhere` / `all-speakers` does the same.
-- `play` tries the home's default source first (Spotify unless `defaults.music = "somafm"`). If Spotify is not set up, not logged in, or cannot see the speaker, it falls back to SomaFM on the same speaker and returns `fallback_reason`. Tell the user which source played and, after a fallback, the reason in a few words.
+- Without `--device`, plays on the home's `everywhere` device. `--device everywhere` / `all-speakers` does the same. If `home.toml` has no `defaults.everywhere`, `play` returns an error: set it in `home.toml` or pass `--device`.
+- `play` tries the home's default source first (Spotify unless `defaults.music = "somafm"`). If Spotify is not set up, not logged in, or cannot see the speaker, it (or a network failure reaching Spotify) falls back to SomaFM on the same speaker and returns `fallback_reason` with the detail. Tell the user which source played and, after a fallback, the reason in a few words.
 - `--query` matches a Spotify playlist; on fallback, the first genre word of the query picks the SomaFM channel. If the result says no channel matches, pick the closest from `references/somafm-channels.md` (subgenre, then mood, then era) and rerun with `--stream`. Never ask the user to choose.
 - A `--uri` has no radio equivalent: its errors are returned without fallback.
 
@@ -61,7 +61,7 @@ uv run home.py spotify --action volume --volume 30 [--device NAME]
 ```bash
 uv run home.py cast --device NAME --action {play,stop,pause,volume,status} [--stream GENRE] [--url URL] [--volume N]
 ```
-`--device everywhere` targets the home's `everywhere` device. `--url` must be HTTP, not HTTPS.
+`--device everywhere` (or `all-speakers`) works for every action (play, stop, pause, volume, status): it targets the home's `everywhere` device and returns `{"results": [...]}`. Without `defaults.everywhere` it falls back to speaker groups. `--url` must be HTTP, not HTTPS.
 
 ### Spoken announcements
 ```bash
@@ -104,5 +104,7 @@ If `discover` returns an `errors` field, report it: an empty list with errors me
 - **`discover` finds no Cast devices**: check `errors`. `pychromecast not installed` → use `uv run` (or `bash setup.sh`). No errors and no devices → this machine is not on the speakers' network.
 - **Cast device not found**: run `discover` to refresh the cache and retry; check the name against `config`. An unplugged or asleep device can need a second scan.
 - **Radio or `say` plays nothing**: stream URLs must be HTTP AAC (built-in SomaFM URLs already are).
+- **`invalid TOML` / `no TOML parser`**: fix the named `home.toml`, or on Python < 3.11 use `uv run` or `python3 -m pip install tomli`.
+- **Spotify login `port 8888` or `timed out`**: free the port and rerun login; the consent page must be approved within 5 minutes.
 - **Spotify `403` on play or transfer**: playback control needs Spotify Premium.
 - **Yeelight connection refused**: enable "LAN Control" for each bulb in the Yeelight app.

@@ -175,7 +175,7 @@ def _get_device(name, timeout=DISCOVERY_TIMEOUT):
     return cc
 
 
-def play_stream(device_name, url=None, stream=None, timeout=5):
+def play_stream(device_name, url=None, stream=None, timeout=DISCOVERY_TIMEOUT):
     """Play a URL or SomaFM stream on a Cast device."""
     if stream and not url:
         result = resolve_stream(stream)
@@ -222,26 +222,39 @@ def play_and_wait(device_name, url, content_type, max_wait):
         return {"error": f"device not found: {device_name}"}
     _ensure_default_receiver(cc)
     mc = cc.media_controller
+    # The previous clip's IDLE/FINISHED status can still be cached; only a new
+    # media session (or having seen PLAYING) proves a FINISHED belongs to this clip.
+    previous_session = getattr(mc.status, "media_session_id", None)
     mc.play_media(url, content_type)
     mc.block_until_active(timeout=CONNECT_TIMEOUT)
     deadline = time.time() + max_wait
-    started = finished = False
+    started = finished = ended_early = False
+    status = mc.status
     while time.time() < deadline:
         status = mc.status
+        session_changed = getattr(status, "media_session_id", None) != previous_session
         if status.player_state in ("PLAYING", "BUFFERING"):
             started = True
         # A short clip can go PLAYING -> IDLE/FINISHED between two polls.
-        elif status.player_state == "IDLE" and (started or status.idle_reason == "FINISHED"):
-            finished = status.idle_reason == "FINISHED"
-            break
+        elif status.player_state == "IDLE":
+            if status.idle_reason == "FINISHED" and (started or session_changed):
+                finished = True
+                break
+            if started:
+                ended_early = True
+                break
         time.sleep(0.5)  # status updates arrive over the socket; poll cheaply
+    base = {"device": cc.name, "player_state": status.player_state, "idle_reason": status.idle_reason}
     if finished:
         return {"status": "ok", "device": cc.name}
-    return {"status": "error" if not started else "timeout", "device": cc.name,
-            "player_state": mc.status.player_state, "idle_reason": mc.status.idle_reason}
+    if ended_early:
+        return {"status": "error", "error": f"playback stopped early ({status.idle_reason})", **base}
+    if not started:
+        return {"status": "error", "error": "playback did not start", **base}
+    return {"status": "timeout", "error": f"playback did not finish within {max_wait:.0f}s", **base}
 
 
-def stop(device_name, timeout=5):
+def stop(device_name, timeout=DISCOVERY_TIMEOUT):
     """Stop playback on a Cast device."""
     cc = _get_device(device_name, timeout)
     if cc is None:
@@ -251,7 +264,7 @@ def stop(device_name, timeout=5):
     return {"status": "ok", "device": cc.name}
 
 
-def pause(device_name, timeout=5):
+def pause(device_name, timeout=DISCOVERY_TIMEOUT):
     """Pause playback on a Cast device."""
     cc = _get_device(device_name, timeout)
     if cc is None:
@@ -260,7 +273,7 @@ def pause(device_name, timeout=5):
     return {"status": "ok", "device": cc.name}
 
 
-def set_volume(device_name, level, timeout=5):
+def set_volume(device_name, level, timeout=DISCOVERY_TIMEOUT):
     """Set volume on a Cast device (0-100)."""
     cc = _get_device(device_name, timeout)
     if cc is None:
@@ -269,7 +282,7 @@ def set_volume(device_name, level, timeout=5):
     return {"status": "ok", "device": cc.name, "volume": int(level)}
 
 
-def get_status(device_name, timeout=5):
+def get_status(device_name, timeout=DISCOVERY_TIMEOUT):
     """Get status of a Cast device."""
     cc = _get_device(device_name, timeout)
     if cc is None:

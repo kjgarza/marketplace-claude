@@ -91,7 +91,7 @@ def _multi_room_targets():
     if everywhere:
         return [{"name": everywhere}]
     devices = discovery.discover_all()
-    groups = [d for d in devices if d["type"] == "cast" and "group" in d.get("model", "").lower()]
+    groups = [d for d in devices if d["type"] == "cast" and "group" in (d.get("model") or "").lower()]
     return groups if groups else discovery.match_device(devices, "all-speakers")
 
 
@@ -100,29 +100,21 @@ def _is_all_speakers(device):
 
 
 def cmd_cast(args):
-    if args.action == "play":
-        if _is_all_speakers(args.device):
-            return {"results": [cast.play_stream(d["name"], url=args.url, stream=args.stream)
-                                for d in _multi_room_targets()]}
-        return cast.play_stream(args.device, url=args.url, stream=args.stream)
-
-    elif args.action == "stop":
-        if _is_all_speakers(args.device):
-            return {"results": [cast.stop(d["name"]) for d in _multi_room_targets()]}
-        return cast.stop(args.device)
-
-    elif args.action == "pause":
-        return cast.pause(args.device)
-
-    elif args.action == "volume":
-        if args.volume is None:
-            return {"error": "volume requires --volume (0-100)"}
-        return cast.set_volume(args.device, args.volume)
-
-    elif args.action == "status":
-        return cast.get_status(args.device)
-
-    return {"error": f"unknown action: {args.action}"}
+    if args.action == "volume" and args.volume is None:
+        return {"error": "volume requires --volume (0-100)"}
+    calls = {
+        "play": lambda d: cast.play_stream(d, url=args.url, stream=args.stream),
+        "stop": cast.stop,
+        "pause": cast.pause,
+        "volume": lambda d: cast.set_volume(d, args.volume),
+        "status": cast.get_status,
+    }
+    call = calls.get(args.action)
+    if call is None:
+        return {"error": f"unknown action: {args.action}"}
+    if _is_all_speakers(args.device):
+        return {"results": [call(d["name"]) for d in _multi_room_targets()]}
+    return call(args.device)
 
 
 def cmd_spotify(args):
@@ -252,8 +244,10 @@ def main():
 
     try:
         result = dispatch[args.command](args)
-    except spotify.SpotifyError as e:
+    except (spotify.SpotifyError, config.ConfigError) as e:
         result = {"error": str(e)}
+    except Exception as e:  # last resort: always JSON, e.g. pychromecast missing, no network route
+        result = {"error": f"{type(e).__name__}: {e}"}
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

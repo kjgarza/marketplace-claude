@@ -11,6 +11,10 @@ if command -v uv >/dev/null 2>&1; then
 else
     echo "uv not found; installing pychromecast into the current python3..."
     python3 -m pip install pychromecast
+    # home.toml needs a TOML parser: built in from Python 3.11, `tomli` before that.
+    if ! python3 -c 'import sys; sys.exit(sys.version_info >= (3, 11))'; then
+        python3 -m pip install tomli
+    fi
     echo "Run commands with 'python3 home.py ...'. Installing uv (brew install uv) avoids Python-version drift."
 fi
 

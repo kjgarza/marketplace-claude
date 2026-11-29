@@ -29,6 +29,8 @@ TOKEN_URL = "https://accounts.spotify.com/api/token"
 # Refresh a minute early so a token never expires between check and request.
 EXPIRY_MARGIN_S = 60
 HTTP_TIMEOUT_S = 15
+# Time for the user to read and approve Spotify's consent page before login gives up.
+LOGIN_TIMEOUT_S = 300
 
 
 class SpotifyError(Exception):
@@ -44,10 +46,7 @@ def _load(path):
 
 
 def _save(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(data, f)
-    os.chmod(path, 0o600)  # holds a refresh token
+    config.write_private(path, json.dumps(data))  # holds a refresh token: owner-only from creation
 
 
 def client_id():
@@ -62,16 +61,29 @@ def set_client_id(cid):
     return {"status": "ok", "env_file": config.set_env_value("SPOTIFY_CLIENT_ID", cid.strip())}
 
 
+def _describe(e):
+    """Short error text for the user; exception messages here never carry tokens."""
+    if isinstance(e, urllib.error.URLError):
+        return f"network error: {e.reason}"
+    if isinstance(e, (TimeoutError, OSError)):
+        return f"network error: {e}"
+    if isinstance(e, KeyError):
+        return f"unexpected response (missing {e})"
+    return "unexpected response from Spotify"
+
+
 def _token_request(data):
     req = urllib.request.Request(TOKEN_URL, data=urllib.parse.urlencode(data).encode(),
                                  headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as r:
             tok = json.load(r)
+        tok["expires_at"] = time.time() + tok["expires_in"] - EXPIRY_MARGIN_S
     except urllib.error.HTTPError as e:
         raise SpotifyError(f"token request failed ({e.code}): {e.read().decode()[:200]}"
                            " — run `home.py spotify --action login`") from e
-    tok["expires_at"] = time.time() + tok["expires_in"] - EXPIRY_MARGIN_S
+    except (OSError, ValueError, KeyError, TypeError) as e:  # URLError, timeouts, bad JSON, no expires_in
+        raise SpotifyError(f"token request failed: {_describe(e)}") from e
     # Spotify may omit the refresh token on refresh; keep the old one.
     if "refresh_token" not in tok:
         tok["refresh_token"] = _load(TOKEN_FILE).get("refresh_token")
@@ -92,8 +104,11 @@ def login(open_browser=True):
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            result.update({k: v[0] for k, v in query.items()})
+            params = _callback_params(self.path)
+            if params is None:  # favicon, probes, anything but the real redirect
+                self.send_error(404)
+                return
+            result.update(params)
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"Spotify login done. You can close this tab.")
@@ -101,18 +116,37 @@ def login(open_browser=True):
         def log_message(self, *args):
             pass
 
-    server = http.server.HTTPServer(("127.0.0.1", CALLBACK_PORT), Handler)
-    print(json.dumps({"login_url": url}), flush=True)
-    if open_browser:
-        webbrowser.open(url)
-    while "code" not in result and "error" not in result:
-        server.handle_request()
-    server.server_close()
+    try:
+        server = http.server.HTTPServer(("127.0.0.1", CALLBACK_PORT), Handler)
+    except OSError as e:
+        raise SpotifyError(f"login needs port {CALLBACK_PORT} but it is unavailable ({e});"
+                           " close what is using it and retry") from e
+    try:
+        server.timeout = 1  # wake up to check the deadline
+        print(json.dumps({"login_url": url}), flush=True)
+        if open_browser:
+            webbrowser.open(url)
+        deadline = time.time() + LOGIN_TIMEOUT_S
+        while "code" not in result and "error" not in result:
+            if time.time() > deadline:
+                raise SpotifyError("login timed out: no response from Spotify; run login again")
+            server.handle_request()
+    finally:
+        server.server_close()
     if "error" in result or result.get("state") != state:
         raise SpotifyError(f"login failed: {result.get('error', 'state mismatch')}")
     _token_request({"grant_type": "authorization_code", "code": result["code"],
                     "redirect_uri": REDIRECT_URI, "client_id": cid, "code_verifier": verifier})
     return {"status": "ok", "token": TOKEN_FILE}
+
+
+def _callback_params(path):
+    """Query params of a real OAuth redirect (/callback with `code` or `error`), else None."""
+    parsed = urllib.parse.urlparse(path)
+    if parsed.path != "/callback":
+        return None
+    params = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+    return params if "code" in params or "error" in params else None
 
 
 def _access_token():
@@ -133,9 +167,11 @@ def api(method, path, body=None):
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as r:
             raw = r.read()
-            return json.loads(raw) if raw else {"status": r.status}
+            return json.loads(raw) if raw else {"status": getattr(r, "status", 200)}
     except urllib.error.HTTPError as e:
         return {"error": e.code, "detail": e.read().decode()[:300]}
+    except (OSError, ValueError) as e:  # URLError, timeouts, resets, bad JSON
+        raise SpotifyError(f"Spotify request failed: {_describe(e)}") from e
 
 
 # --- pure helpers (unit tested) -------------------------------------------
@@ -156,6 +192,8 @@ def to_uri(uri_or_url):
     """Accept spotify:… URIs or open.spotify.com links."""
     if uri_or_url.startswith("https://open.spotify.com/"):
         path = urllib.parse.urlparse(uri_or_url).path.strip("/").split("/")
+        if len(path) < 2 or not path[-1]:
+            raise SpotifyError(f"not a Spotify item link: {uri_or_url!r}")
         return f"spotify:{path[-2]}:{path[-1]}"
     return uri_or_url
 
@@ -236,14 +274,15 @@ def simple(method, path):
 
 
 def set_volume(level, device=None):
-    path = f"/me/player/volume?volume_percent={int(level)}"
+    level = max(0, min(100, int(level)))
+    path = f"/me/player/volume?volume_percent={level}"
     if device:
         d, err = _device_or_error(device)
         if err:
             return err
         path += "&device_id=" + d["id"]
     r = api("PUT", path)
-    return r if "error" in r else {"status": "ok", "volume": int(level)}
+    return r if "error" in r else {"status": "ok", "volume": level}
 
 
 def now_playing():
@@ -252,6 +291,9 @@ def now_playing():
         return p
     if not p.get("item"):
         return {"playing": False}
-    return {"playing": p["is_playing"], "track": p["item"]["name"],
-            "artist": ", ".join(a["name"] for a in p["item"]["artists"]),
-            "device": p["device"]["name"], "volume": p["device"]["volume_percent"]}
+    item = p["item"]
+    # Episodes have a show, not artists.
+    artist = ", ".join(a["name"] for a in item.get("artists") or []) or (item.get("show") or {}).get("name", "")
+    device = p.get("device") or {}
+    return {"playing": p.get("is_playing", False), "track": item.get("name"), "artist": artist,
+            "device": device.get("name"), "volume": device.get("volume_percent")}

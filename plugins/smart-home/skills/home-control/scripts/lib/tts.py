@@ -36,7 +36,24 @@ def _render(text, voice, path):
     subprocess.run(cmd + [text], check=True, capture_output=True)
 
 
+def is_say_path(request_path):
+    """Only the rendered clip is served: no directory listing, nothing else in the folder."""
+    return request_path.split("?", 1)[0] == "/say.wav"
+
+
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if not is_say_path(self.path):
+            self.send_error(404)
+            return
+        super().do_GET()
+
+    def do_HEAD(self):
+        if not is_say_path(self.path):
+            self.send_error(404)
+            return
+        super().do_HEAD()
+
     def log_message(self, *args):
         pass
 
@@ -49,10 +66,12 @@ def speak(device_name, text, voice=None):
         except (RuntimeError, subprocess.CalledProcessError) as e:
             return {"error": f"tts render failed: {e}"}
         handler = functools.partial(_QuietHandler, directory=tmp)
-        server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), handler)  # port 0 = any free port
+        ip = discovery.local_ip()
+        # Bind to the LAN address only (not 0.0.0.0); port 0 = any free port.
+        server = http.server.ThreadingHTTPServer((ip, 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            url = f"http://{discovery.local_ip()}:{server.server_address[1]}/say.wav"
+            url = f"http://{ip}:{server.server_address[1]}/say.wav"
             result = cast.play_and_wait(device_name, url, "audio/wav",
                                         max_wait=wav_duration(path) + PLAYBACK_SLACK_S)
         finally:
