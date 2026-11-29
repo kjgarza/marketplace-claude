@@ -2,10 +2,18 @@
 
 import time
 
+from . import cache
+
 try:
     import pychromecast
 except ImportError:
     pychromecast = None
+
+# Measured on a home LAN with 6 Cast devices (3 Minis, a Chromecast, 2 groups):
+# a 5 s mDNS browse returned 0 devices, a 10 s browse returned all 6.
+DISCOVERY_TIMEOUT = 10
+# Seconds to wait for a device's socket after discovery finds it.
+CONNECT_TIMEOUT = 15
 
 SOMAFM_STREAMS = {
     "groovesalad": "http://ice2.somafm.com/groovesalad-128-aac",
@@ -106,7 +114,7 @@ def resolve_stream(name_or_genre):
     return None
 
 
-def discover(timeout=5):
+def discover(timeout=DISCOVERY_TIMEOUT):
     """Discover Cast devices on the network. Returns list of dicts."""
     _require_pychromecast()
     services, browser = pychromecast.discovery.discover_chromecasts(timeout=timeout)
@@ -124,20 +132,44 @@ def discover(timeout=5):
     return devices
 
 
-def _get_device(name, timeout=5):
-    """Get a pychromecast device by friendly name (fuzzy substring match)."""
+def resolve_name(devices, query):
+    """Map a fuzzy query to an exact Cast friendly name: exact match first, then substring."""
+    q = query.lower().strip()
+    names = [d["name"] for d in devices if d.get("type") == "cast"]
+    for n in names:
+        if n.lower() == q:
+            return n
+    for n in names:
+        if q in n.lower():
+            return n
+    return None
+
+
+def _known_devices(refresh=False):
+    devices = None if refresh else cache.read()
+    if devices is None or not any(d.get("type") == "cast" for d in devices):
+        devices = discover()
+    return devices
+
+
+def _get_device(name, timeout=DISCOVERY_TIMEOUT):
+    """Connect to a Cast device by fuzzy name.
+
+    Resolves the name against the cached device list (one full scan at most),
+    then waits only for that exact device, which returns as soon as it answers
+    instead of re-scanning the whole network for every command.
+    """
     _require_pychromecast()
-    chromecasts, browser = pychromecast.get_chromecasts(timeout=timeout)
-    target = name.lower()
-    cc = None
-    for c in chromecasts:
-        if target in c.name.lower():
-            cc = c
-            break
-    if cc is None:
+    exact = resolve_name(_known_devices(), name) or resolve_name(_known_devices(refresh=True), name)
+    if exact is None:
+        return None
+    chromecasts, browser = pychromecast.get_listed_chromecasts(
+        friendly_names=[exact], discovery_timeout=timeout)
+    if not chromecasts:
         browser.stop_discovery()
         return None
-    cc.wait()
+    cc = chromecasts[0]
+    cc.wait(timeout=CONNECT_TIMEOUT)
     # Stop discovery only after the device has connected
     browser.stop_discovery()
     return cc
@@ -156,11 +188,57 @@ def play_stream(device_name, url=None, stream=None, timeout=5):
     cc = _get_device(device_name, timeout)
     if cc is None:
         return {"error": f"device not found: {device_name}"}
+    _ensure_default_receiver(cc)
     mc = cc.media_controller
     content_type = "audio/aac" if url.endswith("-aac") else "audio/mpeg"
     mc.play_media(url, content_type, stream_type="LIVE")
     mc.block_until_active(timeout=10)
     return {"status": "ok", "device": cc.name, "url": url}
+
+
+DEFAULT_MEDIA_RECEIVER = "CC1AD845"
+
+
+def _ensure_default_receiver(cc):
+    """Switch the device to Cast's Default Media Receiver before playing a URL.
+
+    A speaker still holding another app's session (e.g. Spotify after a
+    Spotify Connect group session) silently ignores play_media: the URL is
+    never fetched and the state stays UNKNOWN. Launching the default receiver
+    first takes over the session (measured: ~0.5 s).
+    """
+    if cc.status.app_id == DEFAULT_MEDIA_RECEIVER:
+        return
+    cc.start_app(DEFAULT_MEDIA_RECEIVER)
+    deadline = time.time() + CONNECT_TIMEOUT
+    while cc.status.app_id != DEFAULT_MEDIA_RECEIVER and time.time() < deadline:
+        time.sleep(0.25)
+
+
+def play_and_wait(device_name, url, content_type, max_wait):
+    """Play a finite clip and block until it finishes (or max_wait seconds pass)."""
+    cc = _get_device(device_name)
+    if cc is None:
+        return {"error": f"device not found: {device_name}"}
+    _ensure_default_receiver(cc)
+    mc = cc.media_controller
+    mc.play_media(url, content_type)
+    mc.block_until_active(timeout=CONNECT_TIMEOUT)
+    deadline = time.time() + max_wait
+    started = finished = False
+    while time.time() < deadline:
+        status = mc.status
+        if status.player_state in ("PLAYING", "BUFFERING"):
+            started = True
+        # A short clip can go PLAYING -> IDLE/FINISHED between two polls.
+        elif status.player_state == "IDLE" and (started or status.idle_reason == "FINISHED"):
+            finished = status.idle_reason == "FINISHED"
+            break
+        time.sleep(0.5)  # status updates arrive over the socket; poll cheaply
+    if finished:
+        return {"status": "ok", "device": cc.name}
+    return {"status": "error" if not started else "timeout", "device": cc.name,
+            "player_state": mc.status.player_state, "idle_reason": mc.status.idle_reason}
 
 
 def stop(device_name, timeout=5):

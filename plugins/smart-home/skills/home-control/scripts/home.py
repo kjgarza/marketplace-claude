@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
-"""Unified home control CLI. All output is JSON."""
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["pychromecast"]
+# ///
+"""Unified home control CLI. All output is JSON.
+
+Run with `uv run home.py …` so pychromecast is always available, whichever
+Python is active.
+"""
 
 import argparse
 import json
-import sys
 
-from lib import cache, cast, discovery, yeelight
+from lib import cast, discovery, spotify, tts, yeelight
 
 
 def cmd_discover(args):
     devices = discovery.discover_all(timeout=args.timeout, use_cache=False)
-    return {"devices": devices, "count": len(devices)}
+    out = {"devices": devices, "count": len(devices)}
+    if discovery.LAST_ERRORS:
+        out["errors"] = discovery.LAST_ERRORS
+    return out
 
 
 def cmd_status(args):
@@ -122,13 +132,49 @@ def cmd_cast(args):
     return {"error": f"unknown action: {args.action}"}
 
 
+def cmd_spotify(args):
+    a = args.action
+    if a == "set-client-id":
+        if not args.value:
+            return {"error": "set-client-id requires --value <CLIENT_ID>"}
+        return spotify.set_client_id(args.value)
+    if a == "login":
+        return spotify.login(open_browser=not args.no_browser)
+    if a == "devices":
+        return {"devices": [{k: d.get(k) for k in ("name", "type", "is_active", "volume_percent")}
+                            for d in spotify.devices()]}
+    if a == "transfer":
+        if not args.device:
+            return {"error": "transfer requires --device"}
+        return spotify.transfer(args.device)
+    if a == "play":
+        return spotify.play(uri=args.uri, query=args.query, device=args.device)
+    if a == "pause":
+        return spotify.simple("PUT", "/me/player/pause")
+    if a == "resume":
+        return spotify.simple("PUT", "/me/player/play")
+    if a == "next":
+        return spotify.simple("POST", "/me/player/next")
+    if a == "previous":
+        return spotify.simple("POST", "/me/player/previous")
+    if a == "volume":
+        if args.volume is None:
+            return {"error": "volume requires --volume (0-100)"}
+        return spotify.set_volume(args.volume, device=args.device)
+    return spotify.now_playing()
+
+
+def cmd_say(args):
+    return tts.speak(args.device, args.text, voice=args.voice)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Home device control CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # discover
     p_discover = sub.add_parser("discover", help="Discover all devices on the network")
-    p_discover.add_argument("--timeout", type=int, default=5)
+    p_discover.add_argument("--timeout", type=int, default=cast.DISCOVERY_TIMEOUT)
 
     # status
     p_status = sub.add_parser("status", help="Get status of all devices")
@@ -148,6 +194,24 @@ def main():
     p_cast.add_argument("--stream", help="SomaFM stream name or genre keyword")
     p_cast.add_argument("--volume", type=int, help="Volume level (0-100)")
 
+    # spotify
+    p_spot = sub.add_parser("spotify", help="Control Spotify playback via the Web API (Spotify Connect)")
+    p_spot.add_argument("--action", default="now",
+                        choices=["now", "devices", "play", "transfer", "pause", "resume", "next", "previous",
+                                 "volume", "login", "set-client-id"])
+    p_spot.add_argument("--device", help="Spotify Connect device name (fuzzy match), e.g. a Cast group")
+    p_spot.add_argument("--uri", help="spotify: URI or open.spotify.com link (track, album, playlist)")
+    p_spot.add_argument("--query", help="Search text; plays the top matching playlist")
+    p_spot.add_argument("--volume", type=int, help="Volume level (0-100)")
+    p_spot.add_argument("--value", help="Value for set-client-id")
+    p_spot.add_argument("--no-browser", action="store_true", help="login: print the URL instead of opening it")
+
+    # say
+    p_say = sub.add_parser("say", help="Speak text on a Cast speaker (macOS `say`, served on the LAN)")
+    p_say.add_argument("--device", required=True, help="Cast device or group name (fuzzy match)")
+    p_say.add_argument("--text", required=True, help="Text to speak")
+    p_say.add_argument("--voice", help="macOS voice name (`say -v ?` lists them)")
+
     args = parser.parse_args()
 
     dispatch = {
@@ -155,10 +219,15 @@ def main():
         "status": cmd_status,
         "lights": cmd_lights,
         "cast": cmd_cast,
+        "spotify": cmd_spotify,
+        "say": cmd_say,
     }
 
-    result = dispatch[args.command](args)
-    print(json.dumps(result, indent=2))
+    try:
+        result = dispatch[args.command](args)
+    except spotify.SpotifyError as e:
+        result = {"error": str(e)}
+    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
