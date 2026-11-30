@@ -14,11 +14,11 @@ updated: "2026-11-30"
 
 ## Why
 
-This repo serves G1 (agent engineering, see Kristian's goals): it is the best candidate for "a platform-level agent system others use". It is already public and installable with `claude plugin marketplace add kjgarza/marketplace-claude`, and it holds 18 plugins. What's missing is proof: no measured outside use, and only the job-search plugin has an eval suite. Evals plus real users turn a personal toolbox into a platform.
+This repo serves G1 (agent engineering, see Kristian's goals): it is the best candidate for "a platform-level agent system others use". It is already public and installable with `claude plugin marketplace add kjgarza/marketplace-claude`, and it lists 19 plugins in `marketplace.json`. What's missing is proof: no measured outside use, and only the job-search plugin has an eval suite. Evals plus real users turn a personal toolbox into a platform.
 
 ## Definition of done
 
-- [ ] Every plugin in the marketplace today (18) has a `claude plugin eval` suite that runs in CI (evidence: CI green on main)
+- [ ] Every plugin listed in `marketplace.json` today has a `claude plugin eval` suite that runs in CI (evidence: CI green on main)
 - [ ] Bookclub eval pilot run and decided: continue or drop the eval approach (evidence: result in the PR or an issue). Task "Pilot claude plugin eval on bookclub"
 - [ ] Outside use measured: installs, stars, forks or issues from people other than Kristian (evidence: GitHub insights or a named user): at least 10 people outside this account, or 1 other team
 - [ ] Explore: what to add to the plugin schema (`marketplace.json` / `plugin.json`), for example eval status or maturity. Not decided
