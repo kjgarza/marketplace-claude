@@ -18,9 +18,10 @@ This repo serves G1 (agent engineering, see Kristian's goals): it is the best ca
 
 ## Definition of done
 
-- [ ] A defined set of "platform" plugins, each with a `claude plugin eval` suite that runs in CI (evidence: CI green on main). Candidates: dev-flow, dev-workflow, taskwarrior. TODO Kristian: confirm the set
+- [ ] Every plugin in the marketplace today (18) has a `claude plugin eval` suite that runs in CI (evidence: CI green on main)
 - [ ] Bookclub eval pilot run and decided: continue or drop the eval approach (evidence: result in the PR or an issue). Task "Pilot claude plugin eval on bookclub"
-- [ ] Outside use measured: installs, stars, forks or issues from people other than Kristian (evidence: GitHub insights or a named user). TODO Kristian: confirm the threshold
+- [ ] Outside use measured: installs, stars, forks or issues from people other than Kristian (evidence: GitHub insights or a named user): at least 10 people outside this account, or 1 other team
+- [ ] Explore: what to add to the plugin schema (`marketplace.json` / `plugin.json`), for example eval status or maturity. Not decided
 - [ ] README lists only maintained plugins, each with a one-line install and its eval status (evidence: README on main)
 
 ## Non-goals
