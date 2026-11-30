@@ -6,6 +6,8 @@ Shared instructions for coding agents. `AGENTS.md` is a symlink to this file, so
 
 A Claude Code plugin marketplace — a curated collection of plugins installable via `/plugin marketplace add kjgarza/marketplace-claude`. Each plugin bundles skills, commands, agents, hooks, and/or output styles for Claude Code.
 
+@BRIEF.md
+
 ## Repository Structure
 
 ```
