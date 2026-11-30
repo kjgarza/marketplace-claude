@@ -8,23 +8,27 @@ import struct
 from . import cache, cast, yeelight
 
 
+def local_ip():
+    """LAN IP of the default-route interface (connect() on UDP sends no data)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("8.8.8.8", 80))
+        return s.getsockname()[0]
+
+
 def _get_local_subnet():
     """Auto-detect the local subnet by finding the default route interface IP."""
     try:
-        # Connect to a public IP (doesn't send data) to find local interface IP
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("8.8.8.8", 80))
-            local_ip = s.getsockname()[0]
         # Assume /24 subnet
-        net = ipaddress.IPv4Network(f"{local_ip}/24", strict=False)
-        return net
+        return ipaddress.IPv4Network(f"{local_ip()}/24", strict=False)
     except OSError:
-        return ipaddress.IPv4Network("192.168.178.0/24")
+        return None  # no network route: skip the Yeelight scan rather than guess a subnet
 
 
 def _scan_yeelight(subnet, timeout=1, max_workers=50):
     """Scan subnet for Yeelight bulbs on port 55443."""
     devices = []
+    if subnet is None:
+        return devices
 
     def _probe(ip_str):
         if yeelight.probe(ip_str, timeout=timeout):
@@ -60,8 +64,14 @@ def _scan_yeelight(subnet, timeout=1, max_workers=50):
     return devices
 
 
-def discover_all(timeout=5, use_cache=True):
+# Errors from the most recent discover_all() scan, e.g. a missing pychromecast.
+# Reported by `home.py discover` so a failed Cast scan never looks like "no devices".
+LAST_ERRORS = []
+
+
+def discover_all(timeout=cast.DISCOVERY_TIMEOUT, use_cache=True):
     """Discover all devices. Returns cached results if fresh, otherwise re-scans."""
+    LAST_ERRORS.clear()
     if use_cache:
         cached = cache.read()
         if cached is not None:
@@ -77,11 +87,13 @@ def discover_all(timeout=5, use_cache=True):
         yeelight_devices = yeelight_future.result()
         try:
             cast_devices = cast_future.result()
-        except Exception:
+        except Exception as e:
             cast_devices = []
+            LAST_ERRORS.append(f"cast: {e}")
 
     devices = yeelight_devices + cast_devices
-    cache.write(devices)
+    if not LAST_ERRORS:
+        cache.write(devices)  # never cache a partial scan for the full TTL
     return devices
 
 
