@@ -1,25 +1,50 @@
 [profile]
 name              = "Kristian"
-move_in_earliest  = "2026-06-01"
-move_in_latest    = "2026-09-01"
+move_in_earliest  = "2027-05-01"
+move_in_latest    = "2027-06-30"
 contract_type     = ["unbefristet"]
-furnished         = "either"
+furnished         = "unfurnished"
 schufa_ready      = true
 wbs               = false
 employer          = "Digital Science"
 
 [search]
-districts         = ["Schöneberg", "Prenzlauer Berg", "Kreuzberg"]
-min_rooms         = 2
+# Criteria from the 2026-12-05 questionnaire (notes: 10-Projects/new-home-2027/flat-questionnaire.md).
+# districts: the first one seeds the portal search URL; with postcodes set, the rest only
+# reject listings that carry no postcode.
+districts         = ["Schöneberg", "Kreuzberg", "Prenzlauer Berg", "Friedrichshain", "Charlottenburg", "Wilmersdorf"]
+# A listing's postcode must be in this list. Source: dict T in
+# rocks/berlin-housing-prices/scripts/target_postcodes_map.py (notes: new-home-2027/target-postcodes.md).
+# Tier A (areas we love) + tier B inside the Ring (areas we accept).
+postcodes         = [
+  "10783", "10825", "10827", "10823", "10777",           # A Schöneberg
+  "10963", "10961", "10997", "10999", "10965",           # A Kreuzberg
+  "10407",                                               # A Prenzlauer Berg
+  "10247",                                               # A Friedrichshain
+  "10585", "14057", "14059", "10625", "10627", "10587",  # B Charlottenburg
+  "10717",                                               # B Wilmersdorf
+]
+# Off until decided; move a line into the list above to search it.
+# Tier B outside the Ring (the "never outside the Ring" answer contradicts accepting these):
+#   "12161",                            # B Friedenau
+#   "13349", "13351", "13347", "13353", # B Wedding (13353 on the Ring line)
+#   "12435",                            # B Treptow
+# Tier C, stretch budget (100 m² is about €2,300–2,480 warm):
+#   "10779", "10829",                   # C Schöneberg
+#   "10405", "10437", "10439", "10435", # C Prenzlauer Berg
+#   "10249", "10245",                   # C Friedrichshain
+#   "10967",                            # C Kreuzberg
+min_rooms         = 3
 max_rooms         = 4
 min_sqm           = 100
+# Warm cap: the target-postcodes budget anchor. Answers were €1,800 (Kristian) and €2,100 (Claudia) max.
 max_warm_rent_eur = 2000
 max_cold_rent_eur = 2000
 # Matched against title+description. Listings with no description (e.g. municipal
 # inberlinwohnen cards) skip this check instead of failing it.
 keywords_required = []
 # Preferences, not filters: fit-score awards KEYWORDS points for these (Altbau also matches pre-1949 build years, Balkon also Terrasse/Loggia).
-nice_to_have      = ["Altbau", "Balkon"]
+nice_to_have      = ["Altbau", "Balkon", "Keller"]
 deal_breakers     = ["WG", "Tausch", "Souterrain"]
 
 [portals]

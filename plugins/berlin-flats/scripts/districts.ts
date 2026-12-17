@@ -30,6 +30,21 @@ export function extractPostcode(text: string | null | undefined): string | null 
   return m ? m[1] : null;
 }
 
+/** A structured postcode field (string, number, padded, "10827 Berlin") as "10827", else null. */
+export function normalizePostcode(value: unknown): string | null {
+  return value === null || value === undefined ? null : extractPostcode(String(value));
+}
+
+/**
+ * A postcode from free ad text, only when written as part of an address ("10827 Berlin").
+ * A bare 5-digit number in a description is often a deposit or another area's postcode,
+ * and with a postcode list a wrong postcode rejects the listing.
+ */
+export function extractAddressPostcode(text: string | null | undefined): string | null {
+  const m = (text ?? "").match(/(?<!\d)(1[0-4]\d{3})\s+Berlin\b/i);
+  return m ? m[1] : null;
+}
+
 /** Strip postcode and "Berlin" noise and collapse a doubled name ("Schöneberg Schöneberg"). */
 export function cleanDistrict(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -47,10 +62,21 @@ function inRange(pc: number, def: DistrictDef): boolean {
   return def.ranges.some(([a, b]) => pc >= a && pc <= b);
 }
 
+/**
+ * With a postcode list, the listing's postcode decides. A listing without one can still be
+ * rejected by its district name, but never confirmed: a district holds both target and
+ * excluded postcodes, so a name match becomes "unknown" (kept, flagged incomplete).
+ */
 export function matchDistrict(
   configured: string[] | undefined,
   l: { district?: string | null; postcode?: string | null },
+  postcodes?: string[],
 ): DistrictMatch {
+  if (postcodes?.length) {
+    const pc = normalizePostcode(l.postcode);
+    if (pc) return postcodes.includes(pc) ? "match" : "mismatch";
+    return matchDistrict(configured, l) === "mismatch" ? "mismatch" : "unknown";
+  }
   if (!configured?.length) return "match";
   const pc = l.postcode ? parseInt(l.postcode, 10) : NaN;
   const known = configured.filter((d) => DISTRICTS[d]);

@@ -7,7 +7,7 @@ import { ingestListings } from "../ingest.ts";
 import { loadConfig } from "../config.ts";
 import { canonicalExternalId } from "../ids.ts";
 import { classifyCategory, detectWbs, extractFromText } from "../extract.ts";
-import { matchDistrict } from "../districts.ts";
+import { matchDistrict, normalizePostcode } from "../districts.ts";
 import { evaluatePrefs } from "../prefs.ts";
 import { fitScore } from "../fit-score.ts";
 import { parseSearchResults, parseDetail } from "../parse-listing.ts";
@@ -212,20 +212,83 @@ describe("district aliases", () => {
   });
 });
 
+describe("target postcodes", () => {
+  // Tier A + tier B inside the Ring, from rocks/berlin-housing-prices/scripts/target_postcodes_map.py.
+  const tierA = ["10783", "10825", "10827", "10823", "10777", "10963", "10961", "10997", "10999", "10965", "10407", "10247"];
+  const tierBInsideRing = ["10585", "14057", "14059", "10625", "10627", "10587", "10717"];
+  const tierC = ["10779", "10829", "10405", "10437", "10439", "10435", "10249", "10245", "10967"];
+  const outsideRing = ["12161", "13349", "13351", "13347", "13353", "12435"];
+  const leftOut = ["10781", "12159", "10969", "10409", "13355"];
+
+  test("the config lists tier A and tier B inside the Ring, and nothing else", () => {
+    expect([...(cfg.search.postcodes ?? [])].sort()).toEqual([...tierA, ...tierBInsideRing].sort());
+  });
+  test("a listing postcode decides: listed matches, anything else is a mismatch", () => {
+    const d = cfg.search.districts;
+    const pcs = cfg.search.postcodes;
+    for (const pc of [...tierA, ...tierBInsideRing]) expect(matchDistrict(d, { postcode: pc, district: "Schöneberg" }, pcs)).toBe("match");
+    for (const pc of [...tierC, ...outsideRing, ...leftOut]) expect(matchDistrict(d, { postcode: pc, district: "Schöneberg" }, pcs)).toBe("mismatch");
+  });
+  test("without a postcode the district name can only reject, never confirm", () => {
+    const d = cfg.search.districts;
+    const pcs = cfg.search.postcodes;
+    expect(matchDistrict(d, { district: "Schöneberg" }, pcs)).toBe("unknown");
+    expect(matchDistrict(d, { district: "Berlin" }, pcs)).toBe("unknown");
+    expect(matchDistrict(d, { district: "Spandau" }, pcs)).toBe("mismatch");
+  });
+  test("postcode format does not matter: number, padding or trailing city still match", () => {
+    const pcs = cfg.search.postcodes;
+    for (const pc of [10783, " 10783 ", "10783 Berlin"] as unknown as string[]) {
+      expect(matchDistrict(cfg.search.districts, { postcode: pc }, pcs)).toBe("match");
+    }
+  });
+  test("a stray 5-digit number in the ad text is not taken as the postcode", () => {
+    useTempDb();
+    const res = ingestListings([
+      flat({ district: "Schöneberg", description: "Kaution 12000 EUR, Nähe Büro 10117 Mitte" }),
+      flat({ url: "https://www.kleinanzeigen.de/s-anzeige/x/7-203-1", district: "Schöneberg", description: "Lage: Goltzstr. 5, 10781 Berlin" }),
+      flat({ url: "https://www.kleinanzeigen.de/s-anzeige/x/8-203-1", district: "Berlin", postcode: 10827 as unknown as string }),
+    ], { channel: "chrome", portal: "kleinanzeigen" }, cfg);
+    expect(res.new[0]).toMatchObject({ postcode: null, verdict: "pending" });
+    expect(res.new[1]).toMatchObject({ postcode: "10781", verdict: "filtered", reject_reason: "district" });
+    expect(res.new[2]).toMatchObject({ postcode: "10827", verdict: "pending" });
+  });
+  test("normalizePostcode accepts numbers and padding, rejects non-postcodes", () => {
+    expect(normalizePostcode(10827)).toBe("10827");
+    expect(normalizePostcode(" 10827 ")).toBe("10827");
+    expect(normalizePostcode("abc")).toBeNull();
+    expect(normalizePostcode(null)).toBeNull();
+  });
+  test("ingest filters a tier C listing and keeps a postcode-less one as incomplete", () => {
+    useTempDb();
+    const res = ingestListings([
+      flat({ district: "10779 Berlin - Schöneberg" }),
+      flat({ url: "https://www.kleinanzeigen.de/s-anzeige/x/6-203-1", district: "Schöneberg" }),
+    ], { channel: "http", portal: "kleinanzeigen" }, cfg);
+    expect(res.new[0]).toMatchObject({ postcode: "10779", verdict: "filtered", reject_reason: "district" });
+    expect(res.new[1]).toMatchObject({ verdict: "pending", completeness: "incomplete" });
+  });
+});
+
 describe("preferences: missing data and near misses", () => {
   const base = { portal: "x", url: "https://x.test", title: "Wohnung" };
   test("unknown size or rooms is kept and flagged incomplete, not rejected", () => {
     expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1800 }, cfg.search)).toMatchObject({ status: "match", incomplete: true });
   });
-  test("≤15% over the rent cap, or under the size floor, is a near miss; both is a reject", () => {
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2250, sqm: 110, rooms: 3 }, cfg.search)).toMatchObject({ status: "near_miss", reason: "near_miss:rent" });
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 90, rooms: 3 }, cfg.search)).toMatchObject({ status: "near_miss", reason: "near_miss:size" });
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2250, sqm: 90, rooms: 3 }, cfg.search).status).toBe("reject");
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2600, sqm: 110, rooms: 3 }, cfg.search).status).toBe("reject");
+  test("≤10% over the rent cap, or under the size floor, is a near miss; both is a reject", () => {
+    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2150, sqm: 110, rooms: 3 }, cfg.search)).toMatchObject({ status: "near_miss", reason: "near_miss:rent" });
+    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 92, rooms: 3 }, cfg.search)).toMatchObject({ status: "near_miss", reason: "near_miss:size" });
+    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2150, sqm: 92, rooms: 3 }, cfg.search).status).toBe("reject");
+    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2250, sqm: 110, rooms: 3 }, cfg.search).status).toBe("reject");
+    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 85, rooms: 3 }, cfg.search).status).toBe("reject");
+  });
+  test("questionnaire criteria: 3 to 4 rooms", () => {
+    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 110, rooms: 2 }, cfg.search)).toMatchObject({ status: "reject", reason: "rooms" });
+    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 110, rooms: 5 }, cfg.search)).toMatchObject({ status: "reject", reason: "rooms" });
   });
   test("near misses are grouped separately and stay pending", () => {
     useTempDb();
-    const res = ingestListings([flat({ warm_rent: 2250, cold_rent: 1900, sqm: 110, rooms: 4 })], { channel: "http", portal: "kleinanzeigen" }, cfg);
+    const res = ingestListings([flat({ warm_rent: 2150, cold_rent: 1800, sqm: 110, rooms: 4 })], { channel: "http", portal: "kleinanzeigen" }, cfg);
     expect(res.new[0]).toMatchObject({ verdict: "pending", reject_reason: "near_miss:rent" });
     const groups = groupListings(res.new);
     expect(groups.near_misses).toHaveLength(1);
