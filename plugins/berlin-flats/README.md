@@ -114,9 +114,10 @@ bun scripts/dossier.ts           # are your application documents ready?
 ```
 
 To experiment without touching your real data, set `BERLIN_FLATS_STATE_DIR` to a scratch
-directory first. Be aware that `hunt.ts` as it stands still uses the reader-proxy fallback and
-has the duplicate-ID and verdict-overwrite bugs listed below, so prefer a scratch directory
-until those are fixed.
+directory first. `hunt.ts` fetches Kleinanzeigen with an identifying client
+(`berlin-flats/<version> (personal flat search)`), at least 4 seconds between requests to one
+host and at most 10 detail pages per run; the rest are stored from card data and completed on
+the next run. There is no reader-proxy fallback: a refusal is recorded as `blocked` in `runs`.
 
 The scheduled job lives outside the plugin, in `automation/jobs/berlin-flats-hunt.sh` at the
 repo root. It runs a hunt and sends new matches to Telegram. It is not installed, and its

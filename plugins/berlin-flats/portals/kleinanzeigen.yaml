@@ -44,13 +44,12 @@ anti_bot:
   challenges_seen: []
   user_agent_sensitivity: permissive
   geo_sensitivity: low
-  notes: "Very permissive. Browser UA recommended. Phone numbers in listings are normal for private landlords."
+  notes: "Serves the identifying client berlin-flats/<version> (personal flat search) with 200 (probe 2026-12-17). Never use a browser UA or a reader proxy. Phone numbers in listings are normal for private landlords."
 
 strategy:
-  recommended_order: [readability, jina]
+  recommended_order: [readability]
   tier_confidence:
     readability: 0.85
-    jina: 0.70
     playwright_stealth: 0.95
     chrome: 0.99
   per_tier_cooldown_s:
