@@ -74,10 +74,11 @@ describe("parseSearchResults", () => {
     expect(results).toHaveLength(2);
     expect(results[0]).toMatchObject({
       portal: "kleinanzeigen",
-      external_id: "123",
+      external_id: "2912345678",
       title: "Schöne Altbauwohnung Mitte",
       cold_rent: 1800,
-      district: "10115 Berlin Mitte",
+      district: "Mitte",
+      postcode: "10115",
     });
   });
 

@@ -62,10 +62,12 @@ describe("listing persistence", () => {
       scam_score: 0.6,
       verdict: "review",
     });
-    const rows = getQueue("review");
+    // A re-upsert never changes verdict or scam_score (verdicts stick); it may fill rent.
+    expect(getQueue("review")).toHaveLength(0);
+    const rows = getQueue("pending");
     expect(rows).toHaveLength(1);
     expect(rows[0].warm_rent).toBe(1300);
-    expect(rows[0].scam_score).toBe(0.6);
+    expect(rows[0].scam_score).toBe(0.1);
     expect(rows[0].title).toBe("First");
   });
 
@@ -121,6 +123,11 @@ describe("pipeline state machine", () => {
     expect(getByVerdicts([])).toEqual([]);
   });
 });
+
+const QUALIFY_CFG = {
+  profile: { name: "t" }, portals: { enabled: [] },
+  search: { districts: ["Mitte", "Prenzlauer Berg"], max_warm_rent_eur: 2000, max_cold_rent_eur: 1600, min_rooms: 2, min_sqm: 55 },
+} as never;
 
 describe("countQualifying (DOD pass condition)", () => {
   // Two qualifying listings (one per pass path: warm-rent ceiling + s-anzeige
@@ -185,7 +192,7 @@ describe("countQualifying (DOD pass condition)", () => {
       verdict: "pending",
     });
 
-    expect(countQualifying()).toBe(2);
+    expect(countQualifying(QUALIFY_CFG)).toBe(2);
   });
 
   test("counts inberlinwohnen listings as real without requiring the s-anzeige/expose URL pattern", () => {
@@ -198,7 +205,7 @@ describe("countQualifying (DOD pass condition)", () => {
       warm_rent: 870.03,
       verdict: "pending",
     });
-    expect(countQualifying()).toBe(1);
+    expect(countQualifying(QUALIFY_CFG)).toBe(1);
   });
 });
 

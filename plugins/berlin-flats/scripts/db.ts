@@ -3,7 +3,10 @@ import { existsSync, copyFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import type { Listing, RunRecord } from "./types.ts";
+import type { Listing, PluginConfig, RunRecord } from "./types.ts";
+import { loadConfig } from "./config.ts";
+import { evaluatePrefs } from "./prefs.ts";
+import { canonicalExternalId } from "./ids.ts";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const LEGACY_DB_PATH = join(__dir, '../state.db');
@@ -113,7 +116,39 @@ export function getDb(dbPath = resolveDbPath()): SqliteDb {
   ensureColumn(_db, 'listings', 'reject_reason', 'TEXT');
   // Migration: verdict_at timestamps pipeline state changes (contacted/viewing/applied/…)
   ensureColumn(_db, 'listings', 'verdict_at', 'TEXT');
+  for (const col of ['postcode', 'channel', 'category', 'first_seen_at', 'last_seen_at', 'completeness']) {
+    ensureColumn(_db, 'listings', col, 'TEXT');
+  }
+  ensureColumn(_db, 'runs', 'channel', 'TEXT');
+  ensureColumn(_db, 'runs', 'status', 'TEXT');
+  ensureColumn(_db, 'runs', 'http_status', 'INTEGER');
+  ensureColumn(_db, 'runs', 'duration_ms', 'INTEGER');
+  _db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000');
+  migrateCanonicalIds(_db);
   return _db;
+}
+
+/**
+ * Rewrite Kleinanzeigen external ids to the canonical form (leading digits of the last path
+ * segment) and collapse the duplicates the old card/detail id mismatch created. The row with
+ * a non-pending verdict wins, else the first. Idempotent.
+ */
+export function migrateCanonicalIds(db: SqliteDb): void {
+  const rows = db.query("SELECT id, external_id, url, verdict FROM listings WHERE portal='kleinanzeigen'")
+    .all() as Array<{ id: number; external_id: string; url: string; verdict: string }>;
+  const groups = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const canon = canonicalExternalId('kleinanzeigen', r.url, r.external_id);
+    groups.set(canon, [...(groups.get(canon) ?? []), r]);
+  }
+  for (const [canon, group] of groups) {
+    if (group.length === 1 && group[0].external_id === canon) continue;
+    const keep = group.find((r) => r.verdict !== 'pending') ?? group[0];
+    for (const r of group) {
+      if (r.id !== keep.id) db.query('DELETE FROM listings WHERE id=$id').run({ $id: r.id });
+    }
+    db.query('UPDATE listings SET external_id=$e WHERE id=$id').run({ $e: canon, $id: keep.id });
+  }
 }
 
 export function resetDbForTests(): void {
@@ -136,9 +171,7 @@ export function upsertListing(listing: Listing): void {
     VALUES ($portal, $external_id, $url, $title, $cold_rent, $warm_rent,
       $sqm, $rooms, $district, $posted_at, $scam_score, $verdict, $raw_json)
     ON CONFLICT(portal, external_id) DO UPDATE SET
-      warm_rent  = excluded.warm_rent,
-      scam_score = excluded.scam_score,
-      verdict    = excluded.verdict,
+      warm_rent  = COALESCE(excluded.warm_rent, listings.warm_rent),
       fetched_at = datetime('now')
   `);
   stmt.run({
@@ -165,6 +198,63 @@ export function upsertListingNew(listing: Listing): boolean {
   return wasNew;
 }
 
+export interface NewListingRow extends Listing { external_id: string }
+
+/** INSERT … ON CONFLICT DO NOTHING. Returns the new row id, or null when it already existed. */
+export function insertIfNew(l: NewListingRow, now: string): number | null {
+  const row = getDb().query(`
+    INSERT INTO listings (portal, external_id, url, title, cold_rent, warm_rent, sqm, rooms,
+      district, postcode, posted_at, scam_score, verdict, raw_json, reject_reason, channel,
+      category, completeness, first_seen_at, last_seen_at)
+    VALUES ($portal, $external_id, $url, $title, $cold_rent, $warm_rent, $sqm, $rooms,
+      $district, $postcode, $posted_at, $scam_score, $verdict, $raw_json, $reject_reason, $channel,
+      $category, $completeness, $now, $now)
+    ON CONFLICT(portal, external_id) DO NOTHING RETURNING id
+  `).get({
+    $portal: l.portal, $external_id: l.external_id, $url: l.url, $title: l.title ?? null,
+    $cold_rent: l.cold_rent ?? null, $warm_rent: l.warm_rent ?? null, $sqm: l.sqm ?? null,
+    $rooms: l.rooms ?? null, $district: l.district ?? null, $postcode: l.postcode ?? null,
+    $posted_at: l.posted_at ?? null, $scam_score: l.scam_score ?? null, $verdict: l.verdict ?? 'pending',
+    $raw_json: l.raw_json ?? null, $reject_reason: l.reject_reason ?? null, $channel: l.channel ?? null,
+    $category: l.category ?? null, $completeness: l.completeness ?? null, $now: now,
+  } as never) as { id: number } | null;
+  return row?.id ?? null;
+}
+
+const MERGE_FIELDS = ['title', 'cold_rent', 'warm_rent', 'sqm', 'rooms', 'district', 'postcode', 'posted_at'] as const;
+
+/**
+ * Fill null fields of an existing row and bump last_seen_at. Never touches verdict,
+ * verdict_at, scam_score or reject_reason, so a verdict survives a re-hunt.
+ * Returns true when at least one field was filled.
+ */
+export function mergeNonNull(portal: string, externalId: string, fields: Partial<Listing>, now: string): boolean {
+  const db = getDb();
+  const existing = db.query('SELECT * FROM listings WHERE portal=$p AND external_id=$e')
+    .get({ $p: portal, $e: externalId }) as Record<string, unknown> | null;
+  if (!existing) return false;
+  const sets: string[] = ['last_seen_at=$now'];
+  const params: Record<string, unknown> = { $p: portal, $e: externalId, $now: now };
+  const merged: Record<string, unknown> = { ...existing };
+  let filled = false;
+  for (const f of MERGE_FIELDS) {
+    const v = (fields as Record<string, unknown>)[f];
+    const empty = existing[f] === null || existing[f] === undefined || existing[f] === '';
+    if (empty && v !== null && v !== undefined && v !== '') {
+      sets.push(`${f}=$${f}`);
+      params[`$${f}`] = v;
+      merged[f] = v;
+      filled = true;
+    }
+  }
+  if (filled) {
+    sets.push('completeness=$completeness');
+    params.$completeness = merged.sqm == null || merged.rooms == null ? 'incomplete' : 'complete';
+  }
+  db.query(`UPDATE listings SET ${sets.join(', ')} WHERE portal=$p AND external_id=$e`).run(params as never);
+  return filled;
+}
+
 export function isSeen(portal: string, externalId?: string): boolean {
   if (!externalId) return false;
   const db = getDb();
@@ -182,23 +272,12 @@ export function getQueue(verdict = 'pending'): Listing[] {
 
 // Count listings that satisfy the DOD pass condition (see DOD.md): pending,
 // in a target Berlin district, within the rent ceiling, and a real listing URL.
-export function countQualifying(): number {
-  const districts = [
-    'Mitte', 'Prenzlauer Berg', 'Friedrichshain', 'Kreuzberg', 'Neukölln',
-    'Charlottenburg', 'Schöneberg', 'Wilmersdorf', 'Pankow', 'Berlin',
-  ];
-  const districtClause = districts.map((_, i) => `district LIKE $d${i}`).join(' OR ');
-  const params: Record<string, string> = {};
-  districts.forEach((d, i) => { params[`$d${i}`] = `%${d}%`; });
-  const row = getDb().query(
-    `SELECT COUNT(*) AS n FROM listings
-     WHERE verdict = 'pending'
-       AND (${districtClause})
-       AND ((warm_rent IS NOT NULL AND warm_rent <= 2000)
-            OR (cold_rent IS NOT NULL AND cold_rent <= 1600))
-       AND (url LIKE '%/s-anzeige/%' OR url LIKE '%/expose/%' OR portal = 'inberlinwohnen')`
-  ).get(params) as { n: number };
-  return row.n;
+export function countQualifying(cfg: PluginConfig = loadConfig()): number {
+  const rows = getDb().query(
+    `SELECT * FROM listings WHERE verdict = 'pending' AND reject_reason IS NULL
+       AND (url LIKE '%/s-anzeige/%' OR url LIKE '%/expose/%' OR portal NOT IN ('kleinanzeigen', 'immoscout24'))`
+  ).all() as Listing[];
+  return rows.filter((r) => evaluatePrefs(r, cfg.search).status === 'match').length;
 }
 
 export function setVerdict(id: number, verdict: string, reason: string | null = null): void {

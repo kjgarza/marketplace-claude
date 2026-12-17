@@ -7,6 +7,7 @@
 // only if calibrate.ts learns per-user weights.
 import type { Listing, PluginConfig, FitResult, FitFactor } from "./types.ts";
 import { mietspiegelDelta } from "./mietspiegel.ts";
+import { hasTerm } from "./prefs.ts";
 
 // Amenity vocabulary German portals actually use; 2 pts each, capped at 10.
 const FEATURE_PATTERNS: Array<{ code: string; pattern: RegExp }> = [
@@ -27,6 +28,18 @@ const NEBENKOSTEN_MAX = 5.0;
 // deserves speed; still listed after 21 days usually means overpriced or problematic.
 const FRESH_DAYS = 3;
 const STALE_DAYS = 21;
+
+// Preference words with synonyms: Altbau also matches a build year before 1949,
+// Balkon also matches Terrasse and Loggia.
+const PREFERENCE_SYNONYMS: Record<string, RegExp> = {
+  altbau: /altbau|gründerzeit|baujahr\s*:?\s*(?:1[0-8]\d{2}|19[0-3]\d|194[0-8])\b|bj\.?\s*(?:1[0-8]\d{2}|19[0-3]\d|194[0-8])\b/i,
+  balkon: /balkon|terrasse|loggia/i,
+};
+
+function preferenceMatches(keyword: string, text: string): boolean {
+  const syn = PREFERENCE_SYNONYMS[keyword.trim().toLowerCase()];
+  return syn ? syn.test(text) : text.toLowerCase().includes(keyword.toLowerCase());
+}
 
 export function fitScore(listing: Listing, config: PluginConfig, now: Date = new Date()): FitResult {
   const search = config.search;
@@ -97,14 +110,15 @@ export function fitScore(listing: Listing, config: PluginConfig, now: Date = new
     add("ROOMS", 5, "rooms unknown — neutral");
   }
 
-  // KEYWORDS (max 10) — proportional credit for configured required keywords.
-  const keywords = search.keywords_required ?? [];
-  if (keywords.length === 0) {
-    add("KEYWORDS", 10, "no required keywords configured");
+  // KEYWORDS (max 10) — proportional credit for required keywords plus nice_to_have
+  // preferences. nice_to_have is a bonus only, never a filter.
+  const wanted = [...(search.keywords_required ?? []), ...(search.nice_to_have ?? [])];
+  if (wanted.length === 0) {
+    add("KEYWORDS", 10, "no keywords configured");
   } else {
-    const hits = keywords.filter((k) => text.toLowerCase().includes(k.toLowerCase()));
-    add("KEYWORDS", Math.round((hits.length / keywords.length) * 10),
-      hits.length ? `matched: ${hits.join(", ")}` : `missing: ${keywords.join(", ")}`);
+    const hits = wanted.filter((k) => preferenceMatches(k, text));
+    add("KEYWORDS", Math.round((hits.length / wanted.length) * 10),
+      hits.length ? `matched: ${hits.join(", ")}` : `missing: ${wanted.join(", ")}`);
   }
 
   // FEATURES (max 10)
@@ -138,7 +152,7 @@ export function fitScore(listing: Listing, config: PluginConfig, now: Date = new
 
   // DEAL_BREAKER — hard zero; a match means the flat fails the user's own rules.
   let score = factors.reduce((sum, f) => sum + f.points, 0);
-  const breakers = (search.deal_breakers ?? []).filter((b) => text.toLowerCase().includes(b.toLowerCase()));
+  const breakers = (search.deal_breakers ?? []).filter((b) => hasTerm(text, b));
   if (breakers.length) {
     add("DEAL_BREAKER", -score, `matched: ${breakers.join(", ")}`);
     score = 0;

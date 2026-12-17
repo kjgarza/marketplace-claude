@@ -46,7 +46,7 @@ describe("scoreAgainstPrefs", () => {
   });
 
   test("rejects budget, deal breaker, keyword, district, and size mismatches", () => {
-    expect(scoreAgainstPrefs({ portal: "x", url: "https://example.test", warm_rent: 2500, rooms: 3, sqm: 110, district: "Schöneberg", title: "Altbau" }, prefs)).toBe(-1);
+    expect(scoreAgainstPrefs({ portal: "x", url: "https://example.test", warm_rent: 3000, rooms: 3, sqm: 110, district: "Schöneberg", title: "Altbau" }, prefs)).toBe(-1);
     expect(scoreAgainstPrefs({ portal: "x", url: "https://example.test", title: "WG Zimmer Altbau", cold_rent: 1000, rooms: 3, sqm: 110, district: "Schöneberg" }, prefs)).toBe(-1);
     expect(scoreAgainstPrefs({ portal: "x", url: "https://example.test", title: "Neubau Wohnung", description: "Neubau mit Balkon", cold_rent: 1000, rooms: 3, sqm: 110, district: "Schöneberg" }, prefs)).toBe(-1);
     expect(scoreAgainstPrefs({ portal: "x", url: "https://example.test", title: "Altbau", cold_rent: 1000, rooms: 3, sqm: 110, district: "Wedding" }, prefs)).toBe(-1);

@@ -1,0 +1,24 @@
+// ids.ts — one canonical external id per listing, shared by parse-listing, assess and ingest.
+// Without it the card parser and the detail parser disagreed on Kleinanzeigen ids
+// ("2743889912" vs "2743889912-203-3331"), so every listing was stored twice and seen-checks failed.
+
+function pathOf(url: string): string {
+  try { return new URL(url).pathname; } catch { return url.split(/[?#]/)[0]; }
+}
+
+export function canonicalExternalId(portal: string, url: string, hint?: string | null): string {
+  const path = pathOf(url);
+  if (portal === "kleinanzeigen") {
+    const last = path.split("/").filter(Boolean).pop() ?? "";
+    const m = last.match(/^(\d+)/);
+    if (m) return m[1];
+  }
+  if (portal === "immoscout24") {
+    const m = path.match(/\/expose\/(\d+)/);
+    if (m) return m[1];
+  }
+  // Portals whose cards carry their own id (inberlinwohnen item id) keep it.
+  if (hint && hint.trim()) return hint.trim();
+  const slug = path.replace(/^\/+|\/+$/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return slug || url;
+}

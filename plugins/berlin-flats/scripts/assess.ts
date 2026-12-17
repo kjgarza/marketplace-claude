@@ -12,17 +12,15 @@ import { fitScore } from "./fit-score.ts";
 import { scamScore } from "./scam-score.ts";
 import { mietspiegelDelta, type MietspiegelDelta } from "./mietspiegel.ts";
 import { loadConfig } from "./config.ts";
+import { canonicalExternalId } from "./ids.ts";
 
 /**
  * Stable listing key from a portal URL so ad-hoc listings dedupe against
  * hunt-scraped ones (UNIQUE(portal, external_id) in the DB).
  */
 export function deriveExternalId(url: string): string {
-  const expose = url.match(/\/expose\/(\d+)/); // ImmoScout24
-  if (expose) return expose[1];
-  const anzeige = url.match(/\/s-anzeige\/[^/]+\/([\w-]+)/); // Kleinanzeigen
-  if (anzeige) return anzeige[1];
-  return url;
+  const portal = url.includes("immobilienscout24") ? "immoscout24" : url.includes("kleinanzeigen") ? "kleinanzeigen" : "manual";
+  return canonicalExternalId(portal, url);
 }
 
 export interface Assessment {
@@ -56,12 +54,13 @@ function cliArg(name: string): string | null {
 }
 
 if (import.meta.main) {
-  const USAGE = "Usage: assess.ts --id <n> | --json '<listing json>' [--save]";
+  const USAGE = "Usage: assess.ts --id <n> | --json-file <path> | --stdin | --json '<listing json>' [--save]";
   const config = loadConfig();
   let listing: Listing | undefined;
 
   const id = cliArg("id");
   const json = cliArg("json");
+  const jsonFile = cliArg("json-file");
   if (id) {
     const { getDb } = await import("./db.ts");
     const row = getDb().query("SELECT * FROM listings WHERE id=$id").get({ $id: parseInt(id, 10) }) as Listing | null;
@@ -74,6 +73,10 @@ if (import.meta.main) {
     listing = row;
   } else if (json) {
     listing = JSON.parse(json) as Listing;
+  } else if (jsonFile) {
+    listing = JSON.parse((await import("node:fs")).readFileSync(jsonFile, "utf8")) as Listing;
+  } else if (process.argv.includes("--stdin")) {
+    listing = JSON.parse(await Bun.stdin.text()) as Listing;
   } else {
     console.error(USAGE);
     process.exit(1);

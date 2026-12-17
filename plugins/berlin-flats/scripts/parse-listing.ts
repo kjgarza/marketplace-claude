@@ -1,5 +1,8 @@
 import * as cheerio from 'cheerio';
 import type { Listing } from "./types.ts";
+import { canonicalExternalId } from "./ids.ts";
+import { cleanDistrict, extractPostcode } from "./districts.ts";
+import { detectWbs } from "./extract.ts";
 
 function parseEurDe(str: string): number | null {
   if (!str) return null;
@@ -8,10 +11,16 @@ function parseEurDe(str: string): number | null {
   return isNaN(num) ? null : num;
 }
 
+// German numbers: "1.118" is 1118 (dot = thousands), "1.118,50" is 1118.5, "83,10" is 83.1.
+// A lone dot followed by exactly three digits is a thousands separator, never a decimal point:
+// the portals write decimals with a comma.
 function parseFloatDe(str: string): number | null {
   if (!str) return null;
-  const clean = str.trim().replace(',', '.').replace(/[^\d.]/g, '');
-  const num = parseFloat(clean);
+  let s = str.trim().replace(/[^\d.,]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const num = parseFloat(s);
   return isNaN(num) ? null : num;
 }
 
@@ -46,7 +55,9 @@ interface InberlinwohnenItem {
   rooms?: string;
   area?: string;
   rentNet?: string;
-  rentGross?: number;
+  rentGross?: number | string;
+  wbs?: unknown;
+  wbsRequired?: unknown;
   createdAt?: string;
   address?: Array<InberlinwohnenAddress | { s: string }>;
 }
@@ -85,6 +96,18 @@ function findDistrictField(address: InberlinwohnenItem['address']): string | nul
   return entry?.district ?? null;
 }
 
+function findZipField(address: InberlinwohnenItem['address']): string | null {
+  const entry = address?.find((a): a is InberlinwohnenAddress => 'zipCode' in a);
+  return entry?.zipCode ?? null;
+}
+
+// The finder marks WBS flats in the title ("Ankommen mit WBS 220") or, if present, a wbs flag.
+function wbsMarker(item: InberlinwohnenItem): boolean {
+  const flag = item.wbs ?? item.wbsRequired;
+  if (flag === true || flag === 1 || flag === '1' || flag === 'true') return true;
+  return detectWbs(item.title);
+}
+
 export function parseSearchResults(html: string, portal: string): Listing[] {
   const $ = cheerio.load(html);
   const listings: Listing[] = [];
@@ -100,8 +123,7 @@ export function parseSearchResults(html: string, portal: string): Listing[] {
       // Note: when using categoryId=203 in URL, all results should be -203-, but guard anyway
       if (href && href.includes('/s-anzeige/') && !/-203-/.test(href)) return;
 
-      const idMatch = href.match(/\/(\d+)-\d+\/?$/) || url.match(/\/(\d+)-\d+\/?$/);
-      const external_id = idMatch ? idMatch[1] : ($el.attr('data-adid') || url);
+      const external_id = canonicalExternalId(portal, url) || $el.attr('data-adid') || url;
       const priceText = $el.find('.aditem-main--middle--price-shipping--price').first().text().trim();
       listings.push({
         portal,
@@ -109,7 +131,8 @@ export function parseSearchResults(html: string, portal: string): Listing[] {
         url,
         title: anchor.text().trim(),
         cold_rent: parseEurDe(priceText),
-        district: $el.find('.aditem-main--top--left').text().trim(),
+        district: cleanDistrict($el.find('.aditem-main--top--left').text().trim()),
+        postcode: extractPostcode($el.find('.aditem-main--top--left').text()),
         posted_at: $el.find('.aditem-main--top--right').text().trim(),
       });
     });
@@ -135,6 +158,7 @@ export function parseSearchResults(html: string, portal: string): Listing[] {
             sqm: r.livingSpace || null,
             rooms: r.numberOfRooms || null,
             district: r.address?.quarter || r.address?.city || '',
+            postcode: r.address?.postcode ? String(r.address.postcode) : null,
             posted_at: r.creationDate || '',
           });
         }
@@ -168,10 +192,12 @@ export function parseSearchResults(html: string, portal: string): Listing[] {
         url: item.deeplink,
         title: item.title || '',
         cold_rent: parseFloatDe(item.rentNet || ''),
-        warm_rent: typeof item.rentGross === 'number' ? item.rentGross : null,
+        warm_rent: typeof item.rentGross === 'number' ? item.rentGross : parseFloatDe(String(item.rentGross ?? '')),
         sqm: parseFloatDe(item.area || ''),
         rooms: parseFloatDe(item.rooms || ''),
         district: findDistrictField(item.address),
+        postcode: findZipField(item.address),
+        description: wbsMarker(item) ? 'WBS erforderlich' : null,
         posted_at: item.createdAt || null,
       });
     }
@@ -189,7 +215,9 @@ export function parseDetail(html: string, portal: string, url: string): Listing 
     listing.cold_rent = parseEurDe($('h2#viewad-price').text());
     listing.warm_rent = null;
     listing.description = $('#viewad-description-text').text().trim();
-    listing.district = $('#viewad-locality').text().trim().replace(/\d{5}\s*/g, '').trim();
+    const locality = $('#viewad-locality').text().trim();
+    listing.district = cleanDistrict(locality);
+    listing.postcode = extractPostcode(locality);
 
     let sqmText = '';
     let roomsText = '';
@@ -202,9 +230,7 @@ export function parseDetail(html: string, portal: string, url: string): Listing 
     listing.sqm = parseFloatDe(sqmText);
     listing.rooms = parseFloatDe(roomsText);
 
-    const ogUrl = $('meta[property="og:url"]').attr('content') || url;
-    const idMatch = ogUrl.match(/\/(\d+)-\d+\/?$/) || url.match(/\/(\d+)-\d+\/?$/);
-    listing.external_id = idMatch ? idMatch[1] : url.split('/').pop();
+    listing.external_id = canonicalExternalId(portal, $('meta[property="og:url"]').attr('content') || url);
 
     const imageUrls: string[] = [];
     $('.galleryimage-element img, #viewad-image img').each((_, img) => {
@@ -228,6 +254,7 @@ export function parseDetail(html: string, portal: string, url: string): Listing 
           listing.sqm = expose.livingSpace || null;
           listing.rooms = expose.numberOfRooms || null;
           listing.district = expose.address?.quarter || expose.address?.city || '';
+          listing.postcode = expose.address?.postcode ? String(expose.address.postcode) : null;
           listing.description = expose.descriptionNote || '';
           const idMatch = url.match(/\/expose\/(\d+)/);
           listing.external_id = idMatch ? idMatch[1] : url.split('/').pop();
