@@ -1,22 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { parseDetail, parseSearchResults } from "../parse-listing.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseDetail, parseGermanDate, parseSearchResults } from "../parse-listing.ts";
+import { canonicalExternalId } from "../ids.ts";
 
+const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
+const searchFixture = fixture("kleinanzeigen-search.html");
+const detail1Fixture = fixture("kleinanzeigen-detail-1.html");
+const detail2Fixture = fixture("kleinanzeigen-detail-2.html");
+
+// Minimal card in the current Kleinanzeigen layout (no stable class names: structure only).
 const kleinanzeigenSearchHtml = `
 <html><body>
-<article class="aditem" data-adid="123">
-  <a class="ellipsis" href="/s-anzeige/wohnung-mitte/2912345678-203-456">Schöne Altbauwohnung Mitte</a>
-  <p class="aditem-main--middle--price-shipping--price">1.800 €</p>
-  <p class="aditem-main--top--left">10115 Berlin Mitte</p>
-  <p class="aditem-main--top--right">Heute</p>
-</article>
-<article class="aditem" data-adid="456">
-  <a class="ellipsis" href="/s-anzeige/wg-zimmer/2987654321-203-789">WG Zimmer Kreuzberg</a>
-  <p class="aditem-main--middle--price-shipping--price">500 €</p>
-  <p class="aditem-main--top--left">10961 Berlin Kreuzberg</p>
-</article>
-<article class="aditem" data-adid="999">
-  <a class="ellipsis" href="/s-anzeige/fahrrad/2999999999-217-789">Fahrrad</a>
-</article>
+<article data-adid="2912345678"><div><a href="/s-anzeige/wohnung-mitte/2912345678-203-456"></a></div>
+  <div><div><div><span>10115 Mitte</span></div></div>
+  <div><h3><a href="/s-anzeige/wohnung-mitte/2912345678-203-456">Schöne Altbauwohnung Mitte</a></h3>
+  <p>Altbau mit Balkon und Stuck...</p><p>65 m² · 2 Zi.</p><div><p>1.800 €</p></div></div></div></article>
+<article data-adid="2987654321"><div><a href="/s-anzeige/wg-zimmer/2987654321-203-789"></a></div>
+  <div><div><div><span>10961 Kreuzberg</span></div></div>
+  <div><h3><a href="/s-anzeige/wg-zimmer/2987654321-203-789">WG Zimmer Kreuzberg</a></h3><p>500 €</p></div></div></article>
+<article data-adid="2999999999"><div><a href="/s-anzeige/fahrrad/2999999999-217-789"></a></div>
+  <div><h3><a href="/s-anzeige/fahrrad/2999999999-217-789">Fahrrad</a></h3></div></article>
 </body></html>`;
 
 const kleinanzeigenDetailHtml = `
@@ -77,9 +81,30 @@ describe("parseSearchResults", () => {
       external_id: "2912345678",
       title: "Schöne Altbauwohnung Mitte",
       cold_rent: 1800,
+      sqm: 65,
+      rooms: 2,
       district: "Mitte",
       postcode: "10115",
     });
+    expect(results[0].url).toBe("https://www.kleinanzeigen.de/s-anzeige/wohnung-mitte/2912345678-203-456");
+  });
+
+  test("real search page: at least 20 cards, one per ad, each id equal to the canonical id of its url", () => {
+    const cards = parseSearchResults(searchFixture, "kleinanzeigen");
+    expect(cards.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(cards.map((c) => c.external_id)).size).toBe(cards.length);
+    for (const c of cards) {
+      expect(c.external_id).toBe(canonicalExternalId("kleinanzeigen", c.url));
+      expect(c.title).toBeTruthy();
+      expect(c.postcode).toMatch(/^1\d{4}$/);
+    }
+  });
+
+  test("real search page: card fields (rent, size, rooms, district) are read from the card", () => {
+    const card = parseSearchResults(searchFixture, "kleinanzeigen").find((c) => c.external_id === "3601821914")!;
+    expect(card).toMatchObject({ title: "2 Zim. Wohnung in Berlin Mitte", cold_rent: 1200, sqm: 45.7, rooms: 2, district: "Mitte", postcode: "10115" });
+    const withSize = parseSearchResults(searchFixture, "kleinanzeigen").filter((c) => c.sqm != null && c.rooms != null);
+    expect(withSize.length / parseSearchResults(searchFixture, "kleinanzeigen").length).toBeGreaterThan(0.85);
   });
 
   test("returns an empty array for malformed HTML", () => {
@@ -114,6 +139,60 @@ describe("parseSearchResults — inberlinwohnen", () => {
     const results = parseSearchResults(html, "inberlinwohnen");
     expect(results).toHaveLength(1);
     expect(results[0].title).toBe("Wohnung & Garten");
+  });
+});
+
+describe("parseGermanDate", () => {
+  const winter = new Date("2026-12-17T10:00:00Z"); // 11:00 in Berlin
+  test("Heute and Gestern become ISO timestamps against the fetch time", () => {
+    expect(parseGermanDate("Heute, 09:04", winter)).toBe("2026-12-17T09:04:00+01:00");
+    expect(parseGermanDate("Gestern, 18:30", winter)).toBe("2026-12-16T18:30:00+01:00");
+  });
+  test("uses the Berlin date and offset, also in summer and around midnight", () => {
+    expect(parseGermanDate("Heute, 09:04", new Date("2026-07-15T10:00:00Z"))).toBe("2026-07-15T09:04:00+02:00");
+    expect(parseGermanDate("Heute, 00:10", new Date("2026-12-16T23:30:00Z"))).toBe("2026-12-17T00:10:00+01:00");
+  });
+  test("a dd.mm.yyyy date becomes an ISO date; anything else is null", () => {
+    expect(parseGermanDate("17.12.2026", winter)).toBe("2026-12-17");
+    expect(parseGermanDate("Heute", winter)).toBeNull();
+    expect(parseGermanDate("irgendwann", winter)).toBeNull();
+    expect(parseGermanDate("", winter)).toBeNull();
+  });
+});
+
+describe("parseDetail — real Kleinanzeigen pages", () => {
+  const now = new Date("2026-12-17T10:00:00Z");
+  test("flat 1: rent, size, rooms, district once, posting date, canonical id", () => {
+    const d = parseDetail(detail1Fixture, "kleinanzeigen", "https://www.kleinanzeigen.de/s-anzeige/2-zim-wohnung-in-berlin-mitte/3601821914-203-9668", now);
+    expect(d).toMatchObject({ title: "2 Zim. Wohnung in Berlin Mitte", cold_rent: 1200, warm_rent: 1200, sqm: 45.7, rooms: 2, district: "Mitte", postcode: "10115", external_id: "3601821914", posted_at: "2026-12-17" });
+    expect(d.description).toContain("Küche, Bad, Balkon, Keller");
+  });
+  test("flat 2: size, rooms and warm rent from the detail list", () => {
+    const d = parseDetail(detail2Fixture, "kleinanzeigen", "https://www.kleinanzeigen.de/s-anzeige/wir-setzen-auf-qualitaet/3589280874-203-25903", now);
+    expect(d).toMatchObject({ cold_rent: 1300, warm_rent: 1600, sqm: 70, rooms: 2, district: "Lichterfelde", postcode: "12203", external_id: "3589280874" });
+  });
+  test("card id and detail id agree for the same ad", () => {
+    const card = parseSearchResults(searchFixture, "kleinanzeigen").find((c) => c.external_id === "3589280874")!;
+    const d = parseDetail(detail2Fixture, "kleinanzeigen", card.url, now);
+    expect(d.external_id).toBe(card.external_id);
+  });
+});
+
+describe("parseDetail — JSON-LD first", () => {
+  test("reads rent, size and rooms from an offer/residence JSON-LD block, ignoring image blocks", () => {
+    const html = `<html><head>
+      <script type="application/ld+json">{"@type":"ImageObject","title":"noise"}</script>
+      <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Ruhige 3-Zimmer-Wohnung","description":"Schön","offers":{"@type":"Offer","price":"1500.00"},"floorSize":{"@type":"QuantitativeValue","value":"80"},"numberOfRooms":3}</script>
+      </head><body><h1 id="viewad-title">Titel aus dem DOM</h1></body></html>`;
+    const d = parseDetail(html, "kleinanzeigen", "https://www.kleinanzeigen.de/s-anzeige/x/111-203-1");
+    expect(d).toMatchObject({ title: "Ruhige 3-Zimmer-Wohnung", cold_rent: 1500, sqm: 80, rooms: 3 });
+  });
+  test("the detail list fills what JSON-LD lacks", () => {
+    const html = `<html><head><script type="application/ld+json">{"@type":"Product","name":"X","offers":{"price":900}}</script></head><body>
+      <ul><li class="addetailslist--detail">Wohnfläche<span class="addetailslist--detail--value"> 61 m²</span></li>
+      <li class="addetailslist--detail">Zimmer<span class="addetailslist--detail--value"> 2,5</span></li></ul></body></html>`;
+    const d = parseDetail(html, "kleinanzeigen", "https://www.kleinanzeigen.de/s-anzeige/x/111-203-1");
+    expect(d).toMatchObject({ cold_rent: 900, sqm: 61, rooms: 2.5 });
   });
 });
 
