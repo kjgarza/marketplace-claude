@@ -236,6 +236,10 @@ describe("extract", () => {
     expect(classifyCategory("Wohnung", "Heizungsaustausch geplant")).toBe("flat");
     expect(classifyCategory("Wohnung", "unbefristeter Mietvertrag, unmöbliert")).toBe("flat");
     expect(classifyCategory("Wohnungstausch Berlin")).toBe("swap");
+    // A tenant looking for a successor offers a flat; only a seeker's ad is "wanted".
+    expect(classifyCategory("1 Zimmer sucht Nachmieter!")).toBe("flat");
+    expect(classifyCategory("2 Zimmer suchen Nachmieter")).toBe("flat");
+    expect(classifyCategory("Suche 3 Zimmer Wohnung")).toBe("wanted");
     expect(classifyCategory("Zwischenmiete 3 Monate")).toBe("furnished_temp");
   });
   test("fills sqm and rooms on ingest", () => {

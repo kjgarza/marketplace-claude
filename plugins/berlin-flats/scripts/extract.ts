@@ -27,7 +27,8 @@ export function extractFromText(title?: string | null, description?: string | nu
 // "Heizungsaustausch" (…s|austausch) is not a swap and "unbefristet" is not temporary.
 const CATEGORY_RULES: Array<{ category: Category; pattern: RegExp; titleOnly?: boolean }> = [
   { category: "swap", pattern: /\btausch|tauschwohnung|wohnungstausch|\btauschen\b/i },
-  { category: "wanted", pattern: /\bsuche[nt]?\b|\bgesuch\b/i, titleOnly: true },
+  // "sucht Nachmieter" (degewo: "1 Zimmer sucht Nachmieter!") offers a flat; it is not a wanted ad.
+  { category: "wanted", pattern: /\bsuche[nt]?\b(?!\s+(?:einen\s+|eine\s+)?nachmieter)|\bgesuch\b/i, titleOnly: true },
   { category: "room", pattern: /wg-?zimmer|zimmer in (?:einer |der )?wg|\bwg-?mitbewohner|\bmitbewohner/i },
   { category: "furnished_temp", pattern: /(?<!un)möbliert|(?<!un)moebliert|zwischenmiete|untermiete|\bbefristet|auf zeit\b|zeitmietvertrag/i },
 ];
