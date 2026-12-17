@@ -1,0 +1,145 @@
+schema_version: 1
+portal: degewo
+display_name: degewo (Berlin municipal housing company)
+base_url: https://www.degewo.de
+last_verified: 2026-12-17
+revisions: 1
+
+legal:
+  robots_allows_listings: true
+  tos_automation: silent
+  preferred_access: [scrape]
+  ban_risk: low
+  notes: "robots.txt allows /immosuche and /immosuche/details/ (probe 2026-12-17). Fetched with the identifying client berlin-flats/<version> (personal flat search), at most one request per 4 s."
+
+discovery:
+  rss: null
+  api: null
+  email_alerts:
+    available: false
+    signup_url: null
+    frequency_options: []
+  sitemap: null
+  newest_first_param: null
+  posted_after_filter: false
+  update_frequency: unknown
+  poll_interval_s: 3600
+  poll_interval_confidence: low
+
+rendering:
+  search_page: ssr
+  detail_page: ssr
+  hydration_blob:
+    selector: null
+  jsonld_present: false
+  opengraph_completeness: 0.3
+  ajax_endpoints: []
+
+anti_bot:
+  provider: none
+  cold_request_works: true
+  warm_session_required: false
+  rate_limit_estimate_rpm: 15
+  rate_limit_confidence: low
+  challenges_seen: []
+  user_agent_sensitivity: unknown
+  geo_sensitivity: low
+  notes: "200 with server-rendered HTML to the identifying client (probe 2026-12-17). No bot wall seen. A 401/403/429 or captcha marker is recorded as a blocked run; never retry through another route."
+
+strategy:
+  recommended_order: [readability]
+  tier_confidence:
+    readability: 0.9
+  per_tier_cooldown_s: {}
+
+query_grammar:
+  search_url_template: "https://www.degewo.de/immosuche"
+  district_encoding: none
+  district_map: {}
+  location_map: {}
+  rent_param: null
+  rent_format: "no filter URL composed: filter and page URLs carry a TYPO3 cHash, so the search is unfiltered and filtered client-side"
+  rooms_param: null
+  rooms_format: "no server-side filtering used"
+  newest_first: null
+  pagination:
+    style: signed_link
+    param: "tx_openimmo_immobilie[page]"
+    max_reachable: 12
+  filters_supported_in_url: []
+  filters_client_side:
+    - all_search_criteria
+
+extraction:
+  search_results:
+    listing_card_selector: ".c-teaser--apartment"
+    fields:
+      url: "h3 a[href^='/immosuche/details/']"
+      title: "h3 a"
+      warm_rent: ".c-definition-list__item with definition 'Warmmiete' (value in dt)"
+      rooms: ".c-definition-list__item with definition 'Zimmer'"
+      sqm: ".c-definition-list__item with definition 'm²'"
+      district: ".c-copy > p, text after '|' (street | Ortsteil; no postcode on the card)"
+      wbs: ".c-tag__label 'Mit WBS'"
+  detail:
+    primary_source: dom
+    fields:
+      title:
+        path: "h1"
+        format: string
+        required: true
+        presence_rate: 1.0
+      cold_rent:
+        path: ".c-definition-list__item with term 'Nettokaltmiete' (value in dd)"
+        format: eur_de
+        required: true
+        presence_rate: 0.5
+      warm_rent:
+        path: ".c-info-box definition 'Euro Warmmiete'"
+        format: eur_de
+        required: false
+      sqm:
+        path: ".c-definition-list__item with term 'Wohnfläche'"
+        format: sqm_de
+        required: false
+        presence_rate: 1.0
+      rooms:
+        path: ".c-definition-list__item with term 'Zimmer'"
+        format: float_de
+        required: false
+        presence_rate: 1.0
+      district:
+        path: "card .c-copy > p after '|'"
+        format: string
+        required: false
+        presence_rate: 0.9
+      description:
+        path: "#section-description .c-copy (heading removed)"
+        format: string
+        required: false
+        presence_rate: 0.5
+      listing_id:
+        path: "URL slug after /immosuche/details/"
+        format: url_last_segment
+        required: true
+    expected_field_count: 8
+
+quirks:
+  - description: "The card's rent is the Warmmiete; the Nettokaltmiete only appears on the detail page."
+    impact: informational
+    workaround: "Card rows store warm_rent only; the detail page adds cold_rent."
+  - description: "The navigation on every page carries 'WBS-Schnellcheck' and a WBS filter toggle. Reading the whole page as description would flag every flat as WBS."
+    impact: blocking
+    workaround: "Description is #section-description only; WBS comes from the card tag 'Mit WBS' or a WBS marker in the title."
+  - description: "Pagination links carry a signed cHash and are HTML-entity-encoded; 11 pages of 10 cards on 2026-12-17."
+    impact: annoying
+    workaround: "Follow the next-page link the page provides, at most 12 pages (MAX_SEARCH_PAGES); never compose a page URL."
+  - description: "Cards have no postcode (street | Ortsteil only); the detail page has 'street, postcode Berlin'."
+    impact: annoying
+    workaround: "Cards are kept and flagged incomplete under a postcode filter until the detail page is read."
+
+scam_signals: []
+
+evidence:
+  directory: scripts/__tests__/fixtures/
+  files: [degewo-search.html, degewo-detail.html]

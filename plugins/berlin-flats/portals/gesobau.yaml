@@ -1,0 +1,148 @@
+schema_version: 1
+portal: gesobau
+display_name: GESOBAU (Berlin municipal housing company)
+base_url: https://www.gesobau.de
+last_verified: 2026-12-17
+revisions: 1
+
+legal:
+  robots_allows_listings: true
+  tos_automation: silent
+  preferred_access: [scrape]
+  ban_risk: low
+  notes: "robots.txt allows /mieten/wohnungssuche/ and its detail pages (probe 2026-12-17). Fetched with the identifying client berlin-flats/<version> (personal flat search), at most one request per 4 s."
+
+discovery:
+  rss: null
+  api: null
+  email_alerts:
+    available: false
+    signup_url: null
+    frequency_options: []
+  sitemap: null
+  newest_first_param: null
+  posted_after_filter: false
+  update_frequency: unknown
+  poll_interval_s: 3600
+  poll_interval_confidence: low
+
+rendering:
+  search_page: ssr
+  detail_page: ssr
+  hydration_blob:
+    selector: null
+  jsonld_present: false
+  opengraph_completeness: 0.2
+  ajax_endpoints: []
+
+anti_bot:
+  provider: none
+  cold_request_works: true
+  warm_session_required: false
+  rate_limit_estimate_rpm: 15
+  rate_limit_confidence: low
+  challenges_seen: []
+  user_agent_sensitivity: unknown
+  geo_sensitivity: low
+  notes: "200 with server-rendered HTML to the identifying client (probe 2026-12-17). No bot wall seen. A 401/403/429 or captcha marker is recorded as a blocked run; never retry through another route."
+
+strategy:
+  recommended_order: [readability]
+  tier_confidence:
+    readability: 0.9
+  per_tier_cooldown_s: {}
+
+query_grammar:
+  search_url_template: "https://www.gesobau.de/mieten/wohnungssuche/"
+  district_encoding: none
+  district_map: {}
+  location_map: {}
+  rent_param: null
+  rent_format: "no server-side filtering used (Solr facets exist; the search is unfiltered and filtered client-side)"
+  rooms_param: null
+  rooms_format: "no server-side filtering used"
+  newest_first: null
+  pagination:
+    style: page_number
+    param: "tx_solr[page]"
+    max_reachable: 12
+  filters_supported_in_url: []
+  filters_client_side:
+    - all_search_criteria
+
+extraction:
+  search_results:
+    listing_card_selector: "article.basicTeaser[data-apartment-uid]"
+    fields:
+      url: "h3.basicTeaser__title a[href*='/mieten/wohnungssuche/detailseite/']"
+      title: "h3.basicTeaser__title a"
+      warm_rent: ".apartment__info span with '€' (the Warmmiete, equal to the detail page's 'Miete inkl. NK')"
+      rooms: ".apartment__info span with 'Zimmer'"
+      sqm: ".apartment__info span with 'm²'"
+      district: ".meta__region"
+      postcode: ".basicTeaser__text (street, postcode Berlin)"
+  detail:
+    primary_source: dom
+    fields:
+      title:
+        path: "h1.immoHero__title"
+        format: string
+        required: true
+        presence_rate: 1.0
+      cold_rent:
+        path: ".immoDetailTable row 'Kaltmiete:'"
+        format: eur_de
+        required: true
+        presence_rate: 0.5
+      warm_rent:
+        path: ".immoDetailTable row 'Miete inkl. NK:'"
+        format: eur_de
+        required: false
+      sqm:
+        path: ".immoSidebar__keyfacts li 'Wohnfläche: …'"
+        format: sqm_de
+        required: false
+        presence_rate: 1.0
+      rooms:
+        path: ".immoSidebar__keyfacts li 'Anzahl Zimmer: …'"
+        format: float_de
+        required: false
+        presence_rate: 1.0
+      district:
+        path: ".meta__region on the card; .immoHero__subtitle on the detail page"
+        format: string
+        required: false
+        presence_rate: 0.9
+      description:
+        path: ".immoMainContent (cost tables and buttons removed)"
+        format: string
+        required: false
+        presence_rate: 0.5
+      listing_id:
+        path: "URL segment after /detailseite/"
+        format: url_last_segment
+        required: true
+    expected_field_count: 8
+
+quirks:
+  - description: "The card's unlabelled figure is the Warmmiete; the Kaltmiete only appears on the detail page."
+    impact: informational
+    workaround: "Card rows store warm_rent only; the detail page adds cold_rent."
+  - description: "The navigation on every page carries 'Mieten mit WBS' and 'WBS-Schnell-Check'. Reading the whole page as description would flag every flat as WBS."
+    impact: blocking
+    workaround: "Description is .immoMainContent only."
+  - description: "Key facts say 'WBS: nein' while the free text of non-WBS flats explains the WBS rules ('Personen, die einen WBS besitzen … nicht berücksichtigt')."
+    impact: blocking
+    workaround: "A stated 'WBS: nein' ignores the description; a WBS title still counts."
+  - description: "Only a window of pagination links is shown (2, 3, 4 and next); six cards per page."
+    impact: annoying
+    workaround: "Follow the link to page N+1 that the page provides, at most 12 pages (MAX_SEARCH_PAGES)."
+  - description: "Student-only flats and WG rooms appear in the list (tag 'Für Studierende')."
+    impact: informational
+    workaround: "classifyCategory filters WG-Zimmer by title."
+
+scam_signals: []
+
+evidence:
+  directory: scripts/__tests__/fixtures/
+  files: [gesobau-search.html, gesobau-detail.html]
