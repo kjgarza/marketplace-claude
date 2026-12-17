@@ -1,11 +1,12 @@
 // prefs.ts — preference filter with an explicit missing-data rule:
 // reject only on a field that is present and violates a hard filter. Unknown size, rooms or
-// district keeps the row and flags it incomplete. Near misses (≤15% over rent / under size)
+// district keeps the row and flags it incomplete. Near misses (≤10% over rent / under size)
 // are kept in a separate group so an empty result is distinguishable from a broken hunt.
 import type { Listing, SearchCriteria } from "./types.ts";
 import { matchDistrict } from "./districts.ts";
 
-export const NEAR_MISS_TOLERANCE = 0.15;
+// 10%: both answers to question 40 of new-home-2027/flat-questionnaire.md ("up to 10% off").
+export const NEAR_MISS_TOLERANCE = 0.10;
 
 /** Start-of-word match: "Tausch" hits "Tauschwohnung" but not "Heizungsaustausch". */
 export function hasTerm(text: string, term: string): boolean {
@@ -30,7 +31,7 @@ export function evaluatePrefs(listing: Listing, prefs: SearchCriteria): PrefResu
   if (listing.rooms != null && listing.rooms < prefs.min_rooms) return reject("rooms");
   if (prefs.max_rooms != null && listing.rooms != null && listing.rooms > prefs.max_rooms) return reject("rooms");
 
-  const d = matchDistrict(prefs.districts, listing);
+  const d = matchDistrict(prefs.districts, listing, prefs.postcodes);
   if (d === "mismatch") return reject("district");
 
   if (listing.description?.trim()) {

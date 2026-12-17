@@ -47,10 +47,20 @@ function inRange(pc: number, def: DistrictDef): boolean {
   return def.ranges.some(([a, b]) => pc >= a && pc <= b);
 }
 
+/**
+ * With a postcode list, the listing's postcode decides. A listing without one can still be
+ * rejected by its district name, but never confirmed: a district holds both target and
+ * excluded postcodes, so a name match becomes "unknown" (kept, flagged incomplete).
+ */
 export function matchDistrict(
   configured: string[] | undefined,
   l: { district?: string | null; postcode?: string | null },
+  postcodes?: string[],
 ): DistrictMatch {
+  if (postcodes?.length) {
+    if (l.postcode) return postcodes.includes(l.postcode) ? "match" : "mismatch";
+    return matchDistrict(configured, l) === "mismatch" ? "mismatch" : "unknown";
+  }
   if (!configured?.length) return "match";
   const pc = l.postcode ? parseInt(l.postcode, 10) : NaN;
   const known = configured.filter((d) => DISTRICTS[d]);

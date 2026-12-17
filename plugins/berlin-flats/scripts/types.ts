@@ -4,6 +4,8 @@ export type Portal = "kleinanzeigen" | "immoscout24" | (string & {});
 
 export interface SearchCriteria {
   districts?: string[];
+  /** When set, a listing's postcode must be in this list; districts then only reject postcode-less listings. */
+  postcodes?: string[];
   max_warm_rent_eur: number;
   max_cold_rent_eur?: number;
   min_rooms: number;
