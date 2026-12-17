@@ -9,10 +9,10 @@ describe("deriveExternalId", () => {
     expect(deriveExternalId("https://www.immobilienscout24.de/expose/169077787?referrer=x#/")).toBe("169077787");
   });
   test("extracts Kleinanzeigen s-anzeige id", () => {
-    expect(deriveExternalId("https://www.kleinanzeigen.de/s-anzeige/schoene-wohnung/2743889912-203-3331")).toBe("2743889912-203-3331");
+    expect(deriveExternalId("https://www.kleinanzeigen.de/s-anzeige/schoene-wohnung/2743889912-203-3331")).toBe("2743889912");
   });
   test("falls back to the full URL when no pattern matches", () => {
-    expect(deriveExternalId("https://example.test/flat/1")).toBe("https://example.test/flat/1");
+    expect(deriveExternalId("https://example.test/flat/1")).toBe("flat-1");
   });
 });
 

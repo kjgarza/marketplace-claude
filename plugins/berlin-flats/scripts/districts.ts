@@ -1,0 +1,73 @@
+// districts.ts — maps Ortsteil names and postcodes to the districts named in config,
+// so the district filter does not depend on substring luck.
+
+interface DistrictDef { names: string[]; ranges: Array<[number, number]> }
+
+const DISTRICTS: Record<string, DistrictDef> = {
+  "Schöneberg": { names: ["schöneberg", "schoeneberg", "friedenau", "bayerisches viertel", "rote insel"], ranges: [[10777, 10829], [12157, 12161]] },
+  "Prenzlauer Berg": { names: ["prenzlauer berg"], ranges: [[10405, 10439]] },
+  "Kreuzberg": { names: ["kreuzberg"], ranges: [[10961, 10999]] },
+};
+
+// A Bezirk names no Ortsteil. If it could contain a configured district the answer is
+// unknown (flag incomplete), never a substring match: "Tempelhof-Schöneberg" is not Schöneberg.
+const BEZIRK_CHILDREN: Record<string, string[]> = {
+  "mitte": ["Mitte", "Wedding", "Tiergarten", "Moabit"],
+  "pankow": ["Prenzlauer Berg", "Pankow", "Weißensee"],
+  "friedrichshain-kreuzberg": ["Friedrichshain", "Kreuzberg"],
+  "tempelhof-schöneberg": ["Schöneberg", "Friedenau", "Tempelhof", "Mariendorf"],
+  "charlottenburg-wilmersdorf": ["Charlottenburg", "Wilmersdorf"],
+  "neukölln": ["Neukölln"],
+  "treptow-köpenick": ["Treptow", "Köpenick"],
+  "steglitz-zehlendorf": ["Steglitz", "Zehlendorf"],
+  "reinickendorf": [], "spandau": [], "lichtenberg": [], "marzahn-hellersdorf": [],
+};
+
+export type DistrictMatch = "match" | "mismatch" | "unknown";
+
+export function extractPostcode(text: string | null | undefined): string | null {
+  const m = (text ?? "").match(/(?<!\d)(1[0-4]\d{3})(?!\d)/);
+  return m ? m[1] : null;
+}
+
+/** Strip postcode and "Berlin" noise and collapse a doubled name ("Schöneberg Schöneberg"). */
+export function cleanDistrict(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let s = raw.replace(/\d{5}/g, " ").replace(/\s+/g, " ").trim();
+  s = s.replace(/^berlin\b[\s,-]*/i, "").replace(/[\s,-]*\bberlin$/i, "").trim() || "Berlin";
+  const words = s.split(" ");
+  if (words.length % 2 === 0) {
+    const h = words.length / 2;
+    if (words.slice(0, h).join(" ").toLowerCase() === words.slice(h).join(" ").toLowerCase()) s = words.slice(0, h).join(" ");
+  }
+  return s;
+}
+
+function inRange(pc: number, def: DistrictDef): boolean {
+  return def.ranges.some(([a, b]) => pc >= a && pc <= b);
+}
+
+export function matchDistrict(
+  configured: string[] | undefined,
+  l: { district?: string | null; postcode?: string | null },
+): DistrictMatch {
+  if (!configured?.length) return "match";
+  const pc = l.postcode ? parseInt(l.postcode, 10) : NaN;
+  const known = configured.filter((d) => DISTRICTS[d]);
+  if (!isNaN(pc) && known.length === configured.length) {
+    return known.some((d) => inRange(pc, DISTRICTS[d])) ? "match" : "mismatch";
+  }
+  const text = (l.district ?? "").trim().toLowerCase();
+  if (!text || text === "berlin") return "unknown";
+  const children = BEZIRK_CHILDREN[text];
+  if (children) {
+    const cfg = configured.map((d) => d.toLowerCase());
+    if (cfg.includes(text)) return "match";
+    return children.some((c) => configured.some((d) => d.toLowerCase() === c.toLowerCase())) ? "unknown" : "mismatch";
+  }
+  const hit = configured.some((d) => {
+    const names = DISTRICTS[d]?.names ?? [d.toLowerCase()];
+    return names.some((n) => text.includes(n));
+  });
+  return hit ? "match" : "mismatch";
+}

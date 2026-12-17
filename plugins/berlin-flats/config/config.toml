@@ -18,7 +18,7 @@ max_cold_rent_eur = 2000
 # Matched against title+description. Listings with no description (e.g. municipal
 # inberlinwohnen cards) skip this check instead of failing it.
 keywords_required = []
-# Preferences, not filters. Not read by the code yet (see docs/2026-11-14-spec-manual-hunt.md).
+# Preferences, not filters: fit-score awards KEYWORDS points for these (Altbau also matches pre-1949 build years, Balkon also Terrasse/Loggia).
 nice_to_have      = ["Altbau", "Balkon"]
 deal_breakers     = ["WG", "Tausch", "Souterrain"]
 

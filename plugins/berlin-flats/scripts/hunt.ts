@@ -2,11 +2,14 @@
 import { fileURLToPath } from "node:url";
 import { scrapeUrl } from './scrape.ts';
 import { parseSearchResults, parseDetail } from './parse-listing.ts';
-import { scamScore } from './scam-score.ts';
-import { upsertListing, isSeen, recordRun } from './db.ts';
+import { isSeen, recordRun } from './db.ts';
 import { loadConfig } from './config.ts';
 import { evaluatePortalHealth } from './health.ts';
-import type { Listing, SearchCriteria } from "./types.ts";
+import type { Listing, RawListing, SearchCriteria } from "./types.ts";
+import { ingestListings } from './ingest.ts';
+import { evaluatePrefs } from './prefs.ts';
+import { fitScore } from './fit-score.ts';
+import { footerLine, groupListings } from './report.ts';
 
 const JSON_MODE = process.argv.includes('--json');
 const HEALTH_MODE = process.argv.includes('--health');
@@ -98,35 +101,7 @@ export function computeFieldPresence(listings: Listing[]): Record<string, number
 }
 
 export function scoreAgainstPrefs(listing: Listing, prefs: SearchCriteria): number {
-  if (listing.warm_rent && listing.warm_rent > prefs.max_warm_rent_eur) return -1;
-  if (listing.cold_rent && prefs.max_cold_rent_eur && listing.cold_rent > prefs.max_cold_rent_eur) return -1;
-  if (listing.rooms != null && listing.rooms < prefs.min_rooms) return -1;
-  if (prefs.max_rooms != null && listing.rooms != null && listing.rooms > prefs.max_rooms) return -1;
-  if (listing.sqm != null && listing.sqm < prefs.min_sqm) return -1;
-
-  const text = `${listing.title || ''} ${listing.description || ''}`.toLowerCase();
-
-  for (const breaker of (prefs.deal_breakers || [])) {
-    if (text.includes(breaker.toLowerCase())) return -1;
-  }
-
-  // District post-filter: applies after detail fetch when listing.district is known
-  if (prefs.districts?.length && listing.district) {
-    const d = listing.district.toLowerCase();
-    const match = prefs.districts.some(district => d.includes(district.toLowerCase()));
-    if (!match) return -1;
-  }
-
-  // keywords_required: all listed keywords must appear somewhere in title+description.
-  // Skipped when the listing has no description (e.g. municipal inberlinwohnen cards):
-  // there is no text to match against, so absence of a keyword is not evidence.
-  if (listing.description?.trim()) {
-    for (const kw of (prefs.keywords_required || [])) {
-      if (!text.includes(kw.toLowerCase())) return -1;
-    }
-  }
-
-  return 100;
+  return evaluatePrefs(listing, prefs).status === "reject" ? -1 : 100;
 }
 
 interface HuntOptions {
@@ -138,160 +113,68 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
   const cfg = loadConfig();
   const portals = options.portals || cfg.portals.enabled;
   const jsonMode = options.jsonMode ?? JSON_MODE;
+  const log = (msg: string) => { if (!jsonMode) console.log(msg); };
 
-  // results = listings surfaced to triage (pending + review), newListings = newly upserted this run
-  const results: Listing[] = [];
-  const newListings: Array<Record<string, unknown>> = [];
+  const allNew: Listing[] = [];
   const errors: Array<{ portal?: string; message: string }> = [];
-  const counts: Record<string, number> = { pending: 0, review: 0, block: 0, filtered: 0 };
+  const footers: string[] = [];
 
   for (const portal of portals) {
-    if (!jsonMode) console.log(`\n[hunt] Searching ${portal}...`);
-    let searchUrl;
+    log(`\n[hunt] Searching ${portal}...`);
+    // One portal failing must not stop the others.
     try {
-      searchUrl = buildSearchUrl(portal, cfg.search);
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      if (!jsonMode) console.error(`[hunt] Skipping ${portal}: ${message}`);
-      errors.push({ portal, message });
-      recordRun({ portal, tier: null, http_ok: 0, html_length: null, cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message });
-      continue;
-    }
-    if (!jsonMode) console.log(`[hunt] URL: ${searchUrl}`);
+      const searchUrl = buildSearchUrl(portal, cfg.search);
+      log(`[hunt] URL: ${searchUrl}`);
 
-    const { html, tier, error } = await scrapeUrl(searchUrl);
-    if (error || !html) {
-      if (!jsonMode) console.error(`[hunt] Failed to fetch search page: ${error}`);
-      errors.push({ portal, message: error || 'empty html' });
-      recordRun({ portal, tier, http_ok: 0, html_length: html?.length ?? null, cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: error || 'empty html' });
-      continue;
-    }
-    if (!jsonMode) console.log(`[hunt] Fetched via tier ${tier}, ${html.length} chars`);
-
-    const cards = parseSearchResults(html, portal);
-    if (!jsonMode) console.log(`[hunt] Found ${cards.length} listing cards`);
-
-    if (cards.length === 0 && !jsonMode) {
-      console.log(`[hunt] No cards found for ${portal}.`);
-    }
-
-    let newCount = 0;
-    let detailOkCount = 0;
-    const processedListings: Listing[] = [];
-    for (const card of cards.slice(0, 20)) {
-      if (!card.external_id) continue;
-
-      const alreadySeen = isSeen(card.portal, card.external_id);
-      if (alreadySeen) {
-        if (!jsonMode) process.stdout.write('.');
+      const { html, tier, error } = await scrapeUrl(searchUrl);
+      if (error || !html) {
+        const message = error || 'empty html';
+        errors.push({ portal, message });
+        footers.push(`${portal} error: ${message}`);
+        recordRun({ portal, tier, http_ok: 0, html_length: html?.length ?? null, cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message });
         continue;
       }
 
-      // Some portals (e.g. inberlinwohnen) return complete records straight
-      // from the search page and have no detail page — skip the detail fetch
-      // unconditionally for those. Their `url` is a cross-domain municipal
-      // deeplink that parseDetail() has no handler for, so scraping it would
-      // add useless requests without populating any fields. Non-search-complete
-      // portals (Kleinanzeigen/ImmoScout) always fetch the detail page, since
-      // description/sqm/rooms/images (which drive scamScore/scoreAgainstPrefs)
-      // only come from parseDetail.
-      let listing = { ...card };
-      const cardIsComplete = SEARCH_COMPLETE_PORTALS.has(portal);
-      if (cardIsComplete) {
-        detailOkCount++;
-      } else {
-        const detail = await scrapeUrl(card.url);
-        if (detail.html && detail.html.length > 200) {
-          const parsed = parseDetail(detail.html, portal, card.url);
-          listing = { ...card, ...parsed };
+      const cards = parseSearchResults(html, portal);
+      const raws: RawListing[] = [];
+      let detailOkCount = 0;
+      for (const card of cards.slice(0, 20)) {
+        if (!card.external_id || isSeen(card.portal, card.external_id)) continue;
+        let listing: Listing = { ...card };
+        // inberlinwohnen cards are complete and deep-link off-domain: no detail page.
+        if (SEARCH_COMPLETE_PORTALS.has(portal)) {
+          detailOkCount++;
+        } else {
+          const detail = await scrapeUrl(card.url);
+          if (!detail.html || detail.html.length <= 200) continue; // stays unseen, retried next run
+          listing = { ...card, ...parseDetail(detail.html, portal, card.url) };
           detailOkCount++;
         }
+        raws.push({
+          portal, url: listing.url, title: listing.title || '', external_id: listing.external_id,
+          description: listing.description ?? null, cold_rent: listing.cold_rent ?? null,
+          warm_rent: listing.warm_rent ?? null, sqm: listing.sqm ?? null, rooms: listing.rooms ?? null,
+          district: listing.district ?? null, postcode: listing.postcode ?? null,
+          published_at: listing.posted_at ?? null,
+        });
       }
 
-      const { score: scam, verdict: scamVerdict, reasons } = scamScore(listing);
-      listing.scam_score = scam;
-
-      // Map scam verdicts: block→block, review→review, ok→pending
-      if (scamVerdict === 'block') {
-        listing.verdict = 'block';
-      } else if (scamVerdict === 'review') {
-        listing.verdict = 'review';
-      } else {
-        listing.verdict = 'pending';
-      }
-
-      // Pref filtering overrides to 'filtered' (but not block)
-      const prefScore = scoreAgainstPrefs(listing, cfg.search);
-      if (prefScore < 0 && listing.verdict !== 'block') listing.verdict = 'filtered';
-
-      listing.raw_json = JSON.stringify({ ...listing, raw_json: undefined });
-      upsertListing({
-        portal:      listing.portal,
-        external_id: listing.external_id || card.external_id,
-        url:         listing.url,
-        title:       listing.title || null,
-        cold_rent:   listing.cold_rent || null,
-        warm_rent:   listing.warm_rent || null,
-        sqm:         listing.sqm || null,
-        rooms:       listing.rooms || null,
-        district:    listing.district || null,
-        posted_at:   listing.posted_at || null,
-        scam_score:  listing.scam_score,
-        verdict:     listing.verdict,
-        raw_json:    listing.raw_json,
+      const result = ingestListings(raws, { channel: 'http', portal }, cfg);
+      for (const rej of result.rejected) errors.push({ portal, message: `rejected ${rej.url ?? '?'}: ${rej.reason}` });
+      allNew.push(...result.new);
+      footers.push(footerLine(portal, cards.length > 0 ? 'ok' : 'empty', cards.length, result.new));
+      recordRun({
+        portal, tier, http_ok: 1, html_length: html.length, cards_found: cards.length,
+        new_count: result.new.length, detail_ok: detailOkCount, detail_total: raws.length,
+        field_presence: result.new.length > 0 ? JSON.stringify(computeFieldPresence(result.new)) : null,
+        error: null,
       });
-
-      newCount++;
-      counts[listing.verdict] = (counts[listing.verdict] || 0) + 1;
-
-      // Track new listings for --json output
-      newListings.push({
-        title:      listing.title || null,
-        district:   listing.district || null,
-        cold_rent:  listing.cold_rent || null,
-        rooms:      listing.rooms || null,
-        sqm:        listing.sqm || null,
-        scam_score: listing.scam_score,
-        verdict:    listing.verdict,
-        url:        listing.url || card.url,
-      });
-
-      if (listing.verdict === 'pending' || listing.verdict === 'review') {
-        results.push(listing);
-        if (!jsonMode) {
-          const marker = listing.verdict === 'review' ? '?' : '✓';
-          console.log(`\n[hunt] ${marker} [${listing.verdict.toUpperCase()}] ${listing.title || card.url}`);
-          console.log(`       District : ${listing.district || '?'}`);
-          console.log(`       Cold rent: €${listing.cold_rent || '?'} | Warm rent: €${listing.warm_rent || '?'}`);
-          console.log(`       Rooms    : ${listing.rooms || '?'} | sqm: ${listing.sqm || '?'}`);
-          console.log(`       Scam     : ${scam} (${scamVerdict}) | Reasons: ${reasons.map(r => r.code).join(', ') || 'none'}`);
-          console.log(`       URL      : ${card.url}`);
-        }
-      } else {
-        if (!jsonMode) {
-          console.log(`\n[hunt] ✗ ${listing.verdict?.toUpperCase()}: ${listing.title || card.url} (scam=${scam})`);
-        }
-      }
-
-      processedListings.push(listing);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      errors.push({ portal, message });
+      footers.push(`${portal} error: ${message}`);
+      recordRun({ portal, tier: null, http_ok: 0, html_length: null, cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message });
     }
-
-    if (!jsonMode && newCount === 0 && cards.length > 0) {
-      console.log(`\n[hunt] All ${cards.length} listings already seen.`);
-    }
-
-    recordRun({
-      portal,
-      tier,
-      http_ok: 1,
-      html_length: html.length,
-      cards_found: cards.length,
-      new_count: newCount,
-      detail_ok: detailOkCount,
-      detail_total: processedListings.length,
-      field_presence: processedListings.length > 0 ? JSON.stringify(computeFieldPresence(processedListings)) : null,
-      error: null,
-    });
   }
 
   if (HEALTH_MODE) {
@@ -299,15 +182,28 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
     process.stdout.write(JSON.stringify({ health }, null, 2) + '\n');
   }
 
+  const groups = groupListings(allNew);
+  const counts: Record<string, number> = {};
+  for (const l of allNew) counts[l.verdict ?? 'pending'] = (counts[l.verdict ?? 'pending'] ?? 0) + 1;
+
   if (jsonMode) {
-    process.stdout.write(JSON.stringify({ new: newListings, counts, errors }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ new: allNew, groups, counts, footers, errors }, null, 2) + '\n');
   } else {
-    const surfaced = results.filter(r => r.verdict === 'pending').length;
-    const inReview = results.filter(r => r.verdict === 'review').length;
-    console.log(`\n[hunt] Done. ${surfaced} pending + ${inReview} review listings queued for triage.`);
+    const show = (title: string, rows: Listing[]) => {
+      console.log(`\n== ${title} (${rows.length}) ==`);
+      for (const l of rows.sort((a, b) => fitScore(b, cfg).score - fitScore(a, cfg).score)) {
+        const rent = l.warm_rent ? `warm €${l.warm_rent}` : l.cold_rent ? `cold €${l.cold_rent}` : 'rent ?';
+        console.log(`  [${fitScore(l, cfg).score}] ${l.title} | ${rent} | ${l.sqm ?? '?'} m² | ${l.rooms ?? '?'} rooms | ${l.district ?? '?'} ${l.postcode ?? ''} | ${l.portal}${l.reject_reason ? ` | ${l.reject_reason}` : ''}\n      ${l.url}`);
+      }
+    };
+    show('Matches', groups.matches);
+    show('Near misses', groups.near_misses);
+    show('Incomplete', groups.incomplete);
+    console.log('');
+    for (const f of footers) console.log(`[hunt] ${f}`);
   }
 
-  return results;
+  return [...groups.matches, ...groups.near_misses, ...groups.incomplete];
 }
 
 // CLI entry point

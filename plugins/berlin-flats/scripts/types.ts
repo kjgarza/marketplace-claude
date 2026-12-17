@@ -10,6 +10,8 @@ export interface SearchCriteria {
   max_rooms?: number;
   min_sqm: number;
   keywords_required?: string[];
+  /** Preferences, not filters: awarded as fit-score bonus. */
+  nice_to_have?: string[];
   deal_breakers?: string[];
 }
 
@@ -41,6 +43,12 @@ export interface Listing {
   sqm?: number | null;
   rooms?: number | null;
   district?: string | null;
+  postcode?: string | null;
+  category?: string | null;
+  channel?: string | null;
+  completeness?: string | null;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
   posted_at?: string | null;
   fetched_at?: string | null;
   scam_score?: number | null;
@@ -49,6 +57,32 @@ export interface Listing {
   raw_json?: string | null;
   reject_reason?: string | null;
   image_urls?: string[];
+}
+
+/** Input to scripts/ingest.ts: one listing as a source (HTTP, Chrome, manual) saw it. */
+export interface RawListing {
+  portal: string;
+  url: string;
+  title: string;
+  /** Source-native id (e.g. inberlinwohnen item id); canonicalised by ids.ts. */
+  external_id?: string | null;
+  description?: string | null;
+  cold_rent?: number | null;
+  warm_rent?: number | null;
+  sqm?: number | null;
+  rooms?: number | null;
+  district?: string | null;
+  postcode?: string | null;
+  /** True when the source says a WBS is required. */
+  wbs?: boolean | null;
+  published_at?: string | null;
+}
+
+export interface IngestResult {
+  new: Listing[];
+  updated: number;
+  duplicates: number;
+  rejected: Array<{ url?: string; reason: string }>;
 }
 
 export interface FitFactor {

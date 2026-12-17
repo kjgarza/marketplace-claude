@@ -12,6 +12,7 @@
 import { getQueue, countQualifying, getByVerdicts } from './db.ts';
 import { fitScore } from './fit-score.ts';
 import { loadConfig } from './config.ts';
+import { groupOf } from './report.ts';
 import type { Listing, PluginConfig } from './types.ts';
 
 function shapeListing(r: Listing) {
@@ -24,6 +25,9 @@ function shapeListing(r: Listing) {
     cold_rent: r.cold_rent, warm_rent: r.warm_rent, rooms: r.rooms, sqm: r.sqm,
     scam_score: r.scam_score, verdict: r.verdict, verdict_at: r.verdict_at ?? null,
     posted_at: r.posted_at ?? null,
+    postcode: r.postcode ?? null, category: r.category ?? null,
+    reject_reason: r.reject_reason ?? null, completeness: r.completeness ?? null,
+    group: groupOf(r),
     description: description ?? r.description ?? null,
   };
 }
