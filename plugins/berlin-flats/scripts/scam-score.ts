@@ -13,6 +13,10 @@ const HARD_RULES = [
 
 import type { Listing, ScamResult } from "./types.ts";
 
+// Municipal rents are legitimately far below the Mietspiegel median, so the outlier rule would
+// flag every one of their flats. inberlinwohnen keeps it (unchanged behaviour).
+const SKIP_PRICE_OUTLIER = new Set(['degewo', 'gesobau', 'wbm']);
+
 export function scamScore(listing: Listing): ScamResult {
   const desc = `${listing.title || ''} ${listing.description || ''}`.toLowerCase();
   const reasons = [];
@@ -26,7 +30,7 @@ export function scamScore(listing: Listing): ScamResult {
   }
 
   // Price outlier vs Mietspiegel
-  if (listing.cold_rent && listing.sqm && listing.sqm > 10) {
+  if (!SKIP_PRICE_OUTLIER.has(listing.portal) && listing.cold_rent && listing.sqm && listing.sqm > 10) {
     const districtKey = findDistrict(listing.district);
     const medianPerSqm = MIETSPIEGEL[districtKey];
     const expectedMin = medianPerSqm * listing.sqm;

@@ -43,3 +43,19 @@ describe("scamScore", () => {
     expect(result.verdict).toBe("ok");
   });
 });
+
+describe("scamScore price outlier on municipal portals", () => {
+  const flat = { url: "https://example.test/m", title: "Wohnung", description: "Schöne Wohnung", cold_rent: 400, sqm: 80, district: "Schöneberg" };
+
+  test("a municipal rent far below the Mietspiegel median is not an outlier", () => {
+    for (const portal of ["degewo", "gesobau", "wbm"]) {
+      expect(scamScore({ ...flat, portal }).reasons).toEqual([]);
+    }
+  });
+
+  test("the same flat on a private-ad portal and on inberlinwohnen still is", () => {
+    for (const portal of ["kleinanzeigen", "inberlinwohnen"]) {
+      expect(scamScore({ ...flat, portal }).reasons.map((r) => r.code)).toContain("PRICE_OUTLIER_SEVERE");
+    }
+  });
+});

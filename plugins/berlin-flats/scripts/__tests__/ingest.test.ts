@@ -44,7 +44,13 @@ describe("canonicalExternalId", () => {
     expect(canonicalExternalId("kleinanzeigen", "https://www.kleinanzeigen.de/s-anzeige/x/2743889912-203-3331")).toBe("2743889912");
     expect(canonicalExternalId("immoscout24", "https://www.immobilienscout24.de/expose/169077787?x=1")).toBe("169077787");
     expect(canonicalExternalId("inberlinwohnen", "https://www.gewobag.de/a/b", "18588")).toBe("18588");
-    expect(canonicalExternalId("degewo", "https://www.degewo.de/immosuche/details/foo-bar/")).toBe("immosuche-details-foo-bar");
+    expect(canonicalExternalId("degewo", "https://www.degewo.de/immosuche/details/foo-bar/")).toBe("foo-bar");
+  });
+
+  test("municipal companies: the slug of the detail path, same from a card link or a detail URL", () => {
+    expect(canonicalExternalId("wbm", "https://www.wbm.de/wohnungen-berlin/angebote/details/wbs-160-perfekt/")).toBe("wbs-160-perfekt");
+    expect(canonicalExternalId("gesobau", "https://www.gesobau.de/mieten/wohnungssuche/detailseite/Zossener-Strasse-10-03243-00002-1013-370ae914/")).toBe("zossener-strasse-10-03243-00002-1013-370ae914");
+    expect(canonicalExternalId("degewo", "https://www.degewo.de/immosuche/details/foo-bar?x=1#y")).toBe("foo-bar");
   });
 });
 

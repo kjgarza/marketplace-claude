@@ -14,7 +14,7 @@ function parseEurDe(str: string): number | null {
 // German numbers: "1.118" is 1118 (dot = thousands), "1.118,50" is 1118.5, "83,10" is 83.1.
 // A lone dot followed by exactly three digits is a thousands separator, never a decimal point:
 // the portals write decimals with a comma.
-function parseFloatDe(str: string): number | null {
+export function parseFloatDe(str: string): number | null {
   if (!str) return null;
   let s = str.trim().replace(/[^\d.,]/g, '');
   if (!s) return null;

@@ -256,13 +256,14 @@ export function mergeNonNull(portal: string, externalId: string, fields: Partial
 }
 
 /** Record that the detail page was read and keep its full description for later re-evaluation. */
-export function markDetailFetched(portal: string, externalId: string, description: string | null | undefined, now: string): void {
+export function markDetailFetched(portal: string, externalId: string, description: string | null | undefined, now: string, extra: Record<string, unknown> = {}): void {
   const db = getDb();
   const row = db.query('SELECT raw_json FROM listings WHERE portal=$p AND external_id=$e').get({ $p: portal, $e: externalId }) as { raw_json: string | null } | null;
   if (!row) return;
   let raw: Record<string, unknown> = {};
   try { raw = row.raw_json ? JSON.parse(row.raw_json) : {}; } catch { raw = {}; }
   if (description?.trim()) raw.description = description;
+  for (const [k, v] of Object.entries(extra)) if (v !== null && v !== undefined && v !== '') raw[k] = v;
   db.query('UPDATE listings SET detail_fetched_at=$now, raw_json=$raw WHERE portal=$p AND external_id=$e')
     .run({ $now: now, $raw: JSON.stringify(raw), $p: portal, $e: externalId });
 }

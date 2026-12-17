@@ -17,6 +17,14 @@ export function canonicalExternalId(portal: string, url: string, hint?: string |
     const m = path.match(/\/expose\/(\d+)/);
     if (m) return m[1];
   }
+  // Municipal companies: the slug that names the flat in the detail path (the host is fixed per portal).
+  if (portal === "degewo" || portal === "wbm" || portal === "gesobau") {
+    const marker = portal === "gesobau" ? "detailseite" : "details";
+    const segs = path.split("/").filter(Boolean);
+    const at = segs.indexOf(marker);
+    const slug = at >= 0 ? segs[at + 1] : undefined;
+    if (slug) return slug.toLowerCase();
+  }
   // Portals whose cards carry their own id (inberlinwohnen item id) keep it.
   if (hint && hint.trim()) return hint.trim();
   const slug = path.replace(/^\/+|\/+$/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
