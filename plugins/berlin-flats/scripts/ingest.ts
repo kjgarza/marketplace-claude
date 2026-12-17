@@ -12,7 +12,7 @@ import { classifyCategory, detectWbs, extractFromText } from "./extract.ts";
 import { cleanDistrict, extractAddressPostcode, extractPostcode, normalizePostcode } from "./districts.ts";
 import { evaluatePrefs } from "./prefs.ts";
 import { scamScore } from "./scam-score.ts";
-import { getDb, insertIfNew, mergeNonNull } from "./db.ts";
+import { getDb, insertIfNew, markDetailFetched, mergeNonNull } from "./db.ts";
 
 export type Channel = "http" | "chrome" | "manual";
 
@@ -57,6 +57,49 @@ function validate(r: RawListing, portal: string): string | null {
   return null;
 }
 
+interface Judgement { verdict: string; reject_reason: string | null; incomplete: boolean }
+
+/** Verdict for a row from what is known now: category, WBS, then the preference filter. */
+function judge(listing: Listing, category: string, r: RawListing, base: string, cfg: PluginConfig): Judgement {
+  const wbs = (r.wbs ?? detectWbs(r.title, r.description)) && cfg.profile.wbs !== true;
+  let verdict = base;
+  let reject_reason: string | null = null;
+  let incomplete = listing.sqm == null || listing.rooms == null;
+  if (category !== "flat") {
+    verdict = "filtered";
+    reject_reason = category;
+  } else if (wbs) {
+    verdict = "filtered";
+    reject_reason = "wbs_required";
+  } else {
+    const prefs = evaluatePrefs(listing, cfg.search);
+    incomplete = prefs.incomplete;
+    if (prefs.status === "reject" && verdict !== "block") {
+      verdict = "filtered";
+      reject_reason = prefs.reason;
+    } else if (prefs.status === "near_miss" && verdict !== "block") {
+      reject_reason = prefs.reason;
+    }
+  }
+  return { verdict, reject_reason, incomplete };
+}
+
+/**
+ * After the detail page arrives for a card-only row, judge it again on the full text. Only a
+ * system `pending` row with no user verdict is touched; filtered rows stay filtered and a
+ * user's verdict is never changed.
+ */
+function reevaluate(portal: string, externalId: string, r: RawListing, cfg: PluginConfig): void {
+  const db = getDb();
+  const row = db.query("SELECT * FROM listings WHERE portal=$p AND external_id=$e").get({ $p: portal, $e: externalId }) as Listing | null;
+  if (!row || row.verdict !== "pending" || row.verdict_at) return;
+  const listing: Listing = { ...row, description: r.description ?? null, title: row.title ?? r.title };
+  const category = classifyCategory(listing.title, r.description);
+  const j = judge(listing, category, r, "pending", cfg);
+  db.query("UPDATE listings SET verdict=$v, reject_reason=$reason, category=$c, completeness=$comp WHERE id=$id")
+    .run({ $v: j.verdict, $reason: j.reject_reason, $c: category, $comp: j.incomplete ? "incomplete" : "complete", $id: row.id } as never);
+}
+
 export function ingestListings(
   raw: RawListing[],
   source: { channel: Channel; portal: string },
@@ -90,38 +133,27 @@ export function ingestListings(
     };
 
     const filled = mergeNonNull(portal, external_id, fields, ts);
-    if (getDb().query("SELECT 1 AS x FROM listings WHERE portal=$p AND external_id=$e").get({ $p: portal, $e: external_id })) {
-      if (filled) result.updated++;
+    const existing = getDb().query("SELECT * FROM listings WHERE portal=$p AND external_id=$e").get({ $p: portal, $e: external_id }) as Record<string, unknown> | null;
+    if (existing) {
+      const detailed = r.has_detail === true && !existing.detail_fetched_at;
+      if (detailed) {
+        markDetailFetched(portal, external_id, r.description, ts);
+        reevaluate(portal, external_id, r, cfg);
+      }
+      if (filled || detailed) result.updated++;
       else result.duplicates++;
       continue;
     }
 
     const listing: Listing = { portal, external_id, url: r.url, ...fields, description: r.description ?? null };
     const category = classifyCategory(r.title, r.description);
-    const wbs = (r.wbs ?? detectWbs(r.title, r.description)) && cfg.profile.wbs !== true;
     const scam = scamScore(listing);
     listing.scam_score = scam.score;
-
-    let verdict = scam.verdict === "block" ? "block" : scam.verdict === "review" ? "review" : "pending";
-    let reject_reason: string | null = null;
-    let incomplete = fields.sqm == null || fields.rooms == null;
-
-    if (category !== "flat") {
-      verdict = "filtered";
-      reject_reason = category;
-    } else if (wbs) {
-      verdict = "filtered";
-      reject_reason = "wbs_required";
-    } else {
-      const prefs = evaluatePrefs(listing, cfg.search);
-      incomplete = prefs.incomplete;
-      if (prefs.status === "reject" && verdict !== "block") {
-        verdict = "filtered";
-        reject_reason = prefs.reason;
-      } else if (prefs.status === "near_miss" && verdict !== "block") {
-        reject_reason = prefs.reason;
-      }
-    }
+    const base = scam.verdict === "block" ? "block" : scam.verdict === "review" ? "review" : "pending";
+    const judged = judge(listing, category, r, base, cfg);
+    const { verdict, reject_reason } = judged;
+    // Card-only rows wait for their detail page, so they are never "complete".
+    const incomplete = judged.incomplete || r.has_detail === false;
 
     const id = insertIfNew({
       ...listing,
@@ -131,6 +163,7 @@ export function ingestListings(
       channel: source.channel,
       category,
       completeness: incomplete ? "incomplete" : "complete",
+      detail_fetched_at: r.has_detail === true ? ts : null,
       raw_json: JSON.stringify({ description: r.description ?? null, source: source.channel }),
     }, ts);
     if (id === null) {

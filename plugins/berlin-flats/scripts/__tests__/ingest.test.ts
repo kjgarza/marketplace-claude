@@ -171,6 +171,54 @@ describe("ingestListings", () => {
   });
 });
 
+describe("card-only listings and detail refresh", () => {
+  const http = { channel: "http" as const, portal: "kleinanzeigen" };
+  const q = (id: number) => getDb().query("SELECT verdict, reject_reason, completeness, detail_fetched_at, verdict_at FROM listings WHERE external_id=$e").get({ $e: String(id) } as never) as Record<string, unknown>;
+  const url = (n: number) => `https://www.kleinanzeigen.de/s-anzeige/x/${n}-203-3331`;
+
+  test("a rejected listing stays rejected after re-ingest", () => {
+    useTempDb();
+    ingestListings([flat({ url: url(11), sqm: 40, rooms: 2 })], http, cfg);
+    expect(q(11).verdict).toBe("filtered");
+    ingestListings([flat({ url: url(11), sqm: 40, rooms: 2, has_detail: true, description: "Altbau, helle Wohnung" })], http, cfg);
+    expect(q(11).verdict).toBe("filtered");
+    expect(q(11).reject_reason).toBe("rooms");
+  });
+
+  test("a card-only listing is stored incomplete with no detail timestamp", () => {
+    useTempDb();
+    const res = ingestListings([flat({ url: url(12), sqm: 112, rooms: 4, has_detail: false })], http, cfg);
+    expect(res.new[0].completeness).toBe("incomplete");
+    expect(q(12).detail_fetched_at).toBeNull();
+  });
+
+  test("the detail pass completes it and can still reject it on the full description", () => {
+    useTempDb();
+    ingestListings([flat({ url: url(13), sqm: 112, rooms: 4, description: "Schöne Wohnung...", has_detail: false })], http, cfg);
+    expect(q(13).verdict).toBe("pending");
+    const res = ingestListings([flat({ url: url(13), sqm: 112, rooms: 4, description: "Schöne Wohnung. Es handelt sich um ein Tauschangebot.", has_detail: true })], http, cfg);
+    expect(res.new).toHaveLength(0);
+    expect(q(13)).toMatchObject({ verdict: "filtered", reject_reason: "swap" });
+    expect(q(13).detail_fetched_at).not.toBeNull();
+  });
+
+  test("the detail pass completes a clean listing without changing its verdict", () => {
+    useTempDb();
+    ingestListings([flat({ url: url(14), sqm: null, rooms: null, has_detail: false })], http, cfg);
+    expect(q(14).completeness).toBe("incomplete");
+    ingestListings([flat({ url: url(14), sqm: 112, rooms: 4, has_detail: true })], http, cfg);
+    expect(q(14)).toMatchObject({ verdict: "pending", completeness: "complete" });
+  });
+
+  test("a user verdict survives the detail pass", () => {
+    useTempDb();
+    const [l] = ingestListings([flat({ url: url(15), has_detail: false })], http, cfg).new;
+    setVerdict(l.id!, "snoozed", "later");
+    ingestListings([flat({ url: url(15), description: "Tauschangebot", has_detail: true })], http, cfg);
+    expect(q(15)).toMatchObject({ verdict: "snoozed", reject_reason: "later" });
+  });
+});
+
 describe("extract", () => {
   test("sqm and rooms from text", () => {
     expect(extractFromText("Helle 3-Zi Wohnung 85,5 qm")).toEqual({ sqm: 85.5, rooms: 3 });

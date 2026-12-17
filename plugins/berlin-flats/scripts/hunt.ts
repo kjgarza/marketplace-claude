@@ -1,29 +1,52 @@
 #!/usr/bin/env bun
 import { fileURLToPath } from "node:url";
-import { scrapeUrl } from './scrape.ts';
+import { fetchPage as defaultFetchPage } from './scrape.ts';
 import { parseSearchResults, parseDetail } from './parse-listing.ts';
-import { isSeen, recordRun } from './db.ts';
+import { isSeen, listDetailCandidates, markGone, recordRun } from './db.ts';
 import { loadConfig } from './config.ts';
 import { evaluatePortalHealth } from './health.ts';
-import type { Listing, RawListing, SearchCriteria } from "./types.ts";
+import type { Listing, PluginConfig, RawListing, ScrapeResult, SearchCriteria } from "./types.ts";
 import { ingestListings } from './ingest.ts';
 import { evaluatePrefs } from './prefs.ts';
+import { classifyCategory, detectWbs } from './extract.ts';
 import { fitScore } from './fit-score.ts';
 import { footerLine, groupListings } from './report.ts';
 
 const JSON_MODE = process.argv.includes('--json');
 const HEALTH_MODE = process.argv.includes('--health');
+const portalFlag = process.argv.indexOf('--portal');
+const CLI_PORTALS = portalFlag >= 0 && process.argv[portalFlag + 1] ? process.argv[portalFlag + 1].split(',') : undefined;
 
 // Portals whose search-result cards are already complete (no detail page to
 // fetch). Only these skip parseDetail; others always fetch the detail page so
 // description/sqm/rooms/images get populated.
 const SEARCH_COMPLETE_PORTALS = new Set(['inberlinwohnen']);
 
-// Kleinanzeigen: all Berlin (district filtering is client-side only per portal YAML)
-const KA_LOCATION_ID = '3331';
+// Kleinanzeigen: page 1 of the rental category, default (newest-first) order. The sorted and
+// price-filtered path forms (`/sortierung:*`, `/preis:*`) and the RSS feed are disallowed by
+// robots.txt, so filtering happens client-side. Berlin-wide is location 3331; district pages
+// come from the location links on the Berlin search page (probe of 2026-12-17).
+const KA_BASE = 'https://www.kleinanzeigen.de/s-wohnung-mieten';
+const KA_BERLIN = `${KA_BASE}/berlin/c203l3331`;
+const KA_DISTRICT_PAGES: Record<string, string> = {
+  'Schöneberg':      `${KA_BASE}/schoeneberg/c203l3443`,
+  'Charlottenburg':  `${KA_BASE}/charlottenburg/c203l3332`,
+  'Wilmersdorf':     `${KA_BASE}/wilmersdorf/c203l3532`,
+  // Kleinanzeigen has no Ortsteil page for these: the Bezirk page covers them (postcodes filter the rest).
+  'Kreuzberg':       `${KA_BASE}/friedrichshain-kreuzberg/c203l26918`,
+  'Friedrichshain':  `${KA_BASE}/friedrichshain-kreuzberg/c203l26918`,
+  'Prenzlauer Berg': `${KA_BASE}/pankow/c203l3464`,
+  'Mitte':           `${KA_BASE}/mitte/c203l3518`,
+  'Neukölln':        `${KA_BASE}/neukoelln/c203l3386`,
+  'Steglitz':        `${KA_BASE}/steglitz/c203l3414`,
+  'Tempelhof':       `${KA_BASE}/tempelhof/c203l3402`,
+};
+
+/** At most this many detail pages are fetched per portal per run; the rest wait for the next run. */
+export const MAX_DETAIL_FETCHES = 10;
 
 // ImmoScout24: district slug for path-based URL (more reliable than geocodes for sub-districts)
-const IS24_DISTRICT_SLUGS: Record<string, string | null> = {
+const IS24_DISTRICT_SLUGS: Record<string, string> = {
   'Mitte':           'mitte',
   'Prenzlauer Berg': 'prenzlauer-berg',
   'Friedrichshain':  'friedrichshain',
@@ -34,50 +57,42 @@ const IS24_DISTRICT_SLUGS: Record<string, string | null> = {
   'Wilmersdorf':     'wilmersdorf',
   'Steglitz':        'steglitz',
   'Tempelhof':       'tempelhof',
-  'default':         null, // null = search all Berlin
 };
 
-export function buildSearchUrl(portal: string, criteria: SearchCriteria): string {
+/** One search URL per configured district (deduplicated); the whole city when none is usable. */
+export function buildSearchUrls(portal: string, criteria: SearchCriteria): string[] {
   const {
-    districts = ['Mitte'],
-    max_warm_rent_eur = 2000,
+    districts = [],
     max_cold_rent_eur = 1600,
     min_rooms = 2,
     min_sqm = 55,
   } = criteria;
 
   if (portal === 'kleinanzeigen') {
-    // Query-param format (path-based format is broken; wohnflaeche is post-filtered via scoreAgainstPrefs)
-    const params = new URLSearchParams({
-      locationId: KA_LOCATION_ID,
-      categoryId: '203',
-      sortingField: 'SORTING_DATE',
-      sortingOrder: 'DESCENDING',
-      maxPrice: String(max_warm_rent_eur),
-      minRooms: String(min_rooms),
-    });
-    return `https://www.kleinanzeigen.de/s-wohnungen/k0?${params}`;
+    const urls = districts.map((d) => KA_DISTRICT_PAGES[d]).filter((u): u is string => !!u);
+    return [...new Set(urls.length ? urls : [KA_BERLIN])];
   }
 
   if (portal === 'immoscout24') {
-    const district = districts[0] || "default";
-    const slug = IS24_DISTRICT_SLUGS[district] ?? IS24_DISTRICT_SLUGS.default;
-    const locationPath = slug ? `berlin/${slug}` : 'berlin';
-    const params = new URLSearchParams({
-      price: `-${max_cold_rent_eur}`,
-      numberofrooms: `${min_rooms}.0-`,
-      livingspace: `${min_sqm}.0-`,
-      sorting: '2',
-      pricetype: 'rentpermonth',
-      realestatetype: 'apartment',
+    const slugs = districts.map((d) => IS24_DISTRICT_SLUGS[d]).filter((x): x is string => !!x);
+    const locations = slugs.length ? [...new Set(slugs)].map((slug) => `berlin/${slug}`) : ['berlin'];
+    return locations.map((locationPath) => {
+      const params = new URLSearchParams({
+        price: `-${max_cold_rent_eur}`,
+        numberofrooms: `${min_rooms}.0-`,
+        livingspace: `${min_sqm}.0-`,
+        sorting: '2',
+        pricetype: 'rentpermonth',
+        realestatetype: 'apartment',
+      });
+      return `https://www.immobilienscout24.de/Suche/de/${locationPath}/wohnung-mieten?${params}`;
     });
-    return `https://www.immobilienscout24.de/Suche/de/${locationPath}/wohnung-mieten?${params}`;
   }
 
   if (portal === 'inberlinwohnen') {
     // No server-side filtering — fetch the unfiltered first page and rely on
     // the existing scoreAgainstPrefs post-filter, same as every other portal.
-    return 'https://www.inberlinwohnen.de/wohnungsfinder/';
+    return ['https://www.inberlinwohnen.de/wohnungsfinder/'];
   }
 
   throw new Error(`Unknown portal: ${portal}`);
@@ -107,12 +122,48 @@ export function scoreAgainstPrefs(listing: Listing, prefs: SearchCriteria): numb
 interface HuntOptions {
   portals?: string[];
   jsonMode?: boolean;
+  cfg?: PluginConfig;
+  /** Injected in tests; defaults to the paced, identifying client. */
+  fetchPage?: (url: string) => Promise<ScrapeResult>;
+  now?: () => Date;
+}
+
+type RunStatus = 'ok' | 'empty' | 'blocked' | 'error';
+
+function toRaw(l: Listing, hasDetail?: boolean): RawListing {
+  return {
+    portal: l.portal, url: l.url, title: l.title || '', external_id: l.external_id,
+    description: l.description ?? null, cold_rent: l.cold_rent ?? null,
+    warm_rent: l.warm_rent ?? null, sqm: l.sqm ?? null, rooms: l.rooms ?? null,
+    district: l.district ?? null, postcode: l.postcode ?? null,
+    published_at: l.posted_at ?? null,
+    ...(hasDetail === undefined ? {} : { has_detail: hasDetail }),
+  };
+}
+
+/** Detail fields override card fields, but only where the detail page actually has a value. */
+function mergeDetail(card: Listing, detail: Listing): Listing {
+  const out: Listing = { ...card };
+  for (const [k, v] of Object.entries(detail)) {
+    if (k === 'external_id' || k === 'url') continue;
+    if (v !== null && v !== undefined && v !== '') (out as unknown as Record<string, unknown>)[k] = v;
+  }
+  return out;
+}
+
+/** True when card data alone already rules the listing out: it needs no detail page. */
+function rejectedByCard(card: Listing, cfg: PluginConfig): boolean {
+  if (classifyCategory(card.title, card.description) !== 'flat') return true;
+  if (detectWbs(card.title, card.description) && cfg.profile.wbs !== true) return true;
+  return evaluatePrefs(card, cfg.search).status === 'reject';
 }
 
 export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
-  const cfg = loadConfig();
+  const cfg = options.cfg ?? loadConfig();
   const portals = options.portals || cfg.portals.enabled;
   const jsonMode = options.jsonMode ?? JSON_MODE;
+  const fetchPage = options.fetchPage ?? defaultFetchPage;
+  const nowFn = options.now ?? (() => new Date());
   const log = (msg: string) => { if (!jsonMode) console.log(msg); };
 
   const allNew: Listing[] = [];
@@ -121,59 +172,112 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
 
   for (const portal of portals) {
     log(`\n[hunt] Searching ${portal}...`);
+    const started = Date.now();
     // One portal failing must not stop the others.
     try {
-      const searchUrl = buildSearchUrl(portal, cfg.search);
-      log(`[hunt] URL: ${searchUrl}`);
+      const now = nowFn();
+      const searchUrls = buildSearchUrls(portal, cfg.search);
 
-      const { html, tier, error } = await scrapeUrl(searchUrl);
-      if (error || !html) {
-        const message = error || 'empty html';
-        errors.push({ portal, message });
-        footers.push(`${portal} error: ${message}`);
-        recordRun({ portal, tier, http_ok: 0, html_length: html?.length ?? null, cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message });
+      // 1. Search pages: one per district, paced by the client. Stop at the first wall.
+      const byId = new Map<string, Listing>();
+      let states: Array<'ok' | 'blocked' | 'error'> = [];
+      let lastStatus: number | null = null;
+      let htmlLength = 0;
+      let searchError: string | null = null;
+      for (const searchUrl of searchUrls) {
+        log(`[hunt] URL: ${searchUrl}`);
+        const res = await fetchPage(searchUrl);
+        states.push(res.state);
+        lastStatus = res.status;
+        if (res.state !== 'ok' || !res.html) {
+          searchError = res.error ?? `${res.state}`;
+          if (res.state === 'blocked') break;
+          continue;
+        }
+        htmlLength += res.html.length;
+        for (const card of parseSearchResults(res.html, portal, now)) {
+          if (card.external_id && !byId.has(card.external_id)) byId.set(card.external_id, card);
+        }
+      }
+      const cards = [...byId.values()];
+
+      let status: RunStatus;
+      if (cards.length > 0) status = 'ok';
+      else if (states.includes('blocked')) status = 'blocked';
+      else if (states.includes('error') && !states.includes('ok')) status = 'error';
+      else status = 'empty';
+
+      if (cards.length === 0) {
+        const message = status === 'empty' ? null : (searchError ?? status);
+        if (message) errors.push({ portal, message });
+        footers.push(status === 'empty' ? footerLine(portal, 'empty', 0, []) : `${portal} ${status}: ${message}`);
+        recordRun({
+          portal, tier: status === 'empty' ? 1 : 0, http_ok: status === 'empty' ? 1 : 0, html_length: htmlLength || null,
+          cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message,
+          channel: 'http', status, http_status: lastStatus, duration_ms: Date.now() - started,
+        });
         continue;
       }
 
-      const cards = parseSearchResults(html, portal);
+      // 2. Detail pages: new cards first, then listings still waiting from earlier runs.
       const raws: RawListing[] = [];
-      let detailOkCount = 0;
-      for (const card of cards.slice(0, 20)) {
-        if (!card.external_id || isSeen(card.portal, card.external_id)) continue;
-        let listing: Listing = { ...card };
+      let budget = MAX_DETAIL_FETCHES;
+      let detailOk = 0;
+      let detailFailed = 0;
+      let detailBlocked: string | null = null;
+
+      const fetchDetail = async (url: string): Promise<{ detail: Listing | null; status: number | null }> => {
+        budget--;
+        const res = await fetchPage(url);
+        if (res.state === 'blocked') { detailBlocked = res.error ?? 'blocked'; budget = 0; }
+        if (res.state !== 'ok' || res.html.length <= 200) { detailFailed++; return { detail: null, status: res.status }; }
+        detailOk++;
+        return { detail: parseDetail(res.html, portal, url, now), status: res.status };
+      };
+
+      for (const card of cards) {
+        if (isSeen(card.portal, card.external_id)) continue;
         // inberlinwohnen cards are complete and deep-link off-domain: no detail page.
-        if (SEARCH_COMPLETE_PORTALS.has(portal)) {
-          detailOkCount++;
-        } else {
-          const detail = await scrapeUrl(card.url);
-          if (!detail.html || detail.html.length <= 200) continue; // stays unseen, retried next run
-          listing = { ...card, ...parseDetail(detail.html, portal, card.url) };
-          detailOkCount++;
-        }
-        raws.push({
-          portal, url: listing.url, title: listing.title || '', external_id: listing.external_id,
-          description: listing.description ?? null, cold_rent: listing.cold_rent ?? null,
-          warm_rent: listing.warm_rent ?? null, sqm: listing.sqm ?? null, rooms: listing.rooms ?? null,
-          district: listing.district ?? null, postcode: listing.postcode ?? null,
-          published_at: listing.posted_at ?? null,
-        });
+        if (SEARCH_COMPLETE_PORTALS.has(portal) || rejectedByCard(card, cfg)) { raws.push(toRaw(card)); continue; }
+        if (budget <= 0) { raws.push(toRaw(card, false)); continue; }
+        const { detail } = await fetchDetail(card.url);
+        if (!detail) continue; // failed or blocked: the listing stays unseen and is retried next run
+        raws.push(toRaw(mergeDetail(card, detail), true));
       }
 
-      const result = ingestListings(raws, { channel: 'http', portal }, cfg);
+      if (!SEARCH_COMPLETE_PORTALS.has(portal) && budget > 0) {
+        for (const waiting of listDetailCandidates(portal, budget)) {
+          if (budget <= 0) break;
+          const { detail, status: httpStatus } = await fetchDetail(waiting.url);
+          if (!detail) {
+            if (httpStatus === 404 || httpStatus === 410) markGone(portal, waiting.external_id);
+            continue;
+          }
+          raws.push(toRaw({ ...detail, portal, url: waiting.url, external_id: waiting.external_id }, true));
+        }
+      }
+
+      const result = ingestListings(raws, { channel: 'http', portal }, cfg, now);
       for (const rej of result.rejected) errors.push({ portal, message: `rejected ${rej.url ?? '?'}: ${rej.reason}` });
+      if (detailBlocked) errors.push({ portal, message: `detail pages blocked: ${detailBlocked}` });
       allNew.push(...result.new);
-      footers.push(footerLine(portal, cards.length > 0 ? 'ok' : 'empty', cards.length, result.new));
+      const extra = ` [details: ${detailOk} fetched, ${detailFailed} failed${detailBlocked ? ', blocked' : ''}]`;
+      footers.push(footerLine(portal, 'ok', cards.length, result.new) + extra);
       recordRun({
-        portal, tier, http_ok: 1, html_length: html.length, cards_found: cards.length,
-        new_count: result.new.length, detail_ok: detailOkCount, detail_total: raws.length,
+        portal, tier: 1, http_ok: 1, html_length: htmlLength, cards_found: cards.length,
+        new_count: result.new.length, detail_ok: detailOk, detail_total: detailOk + detailFailed,
         field_presence: result.new.length > 0 ? JSON.stringify(computeFieldPresence(result.new)) : null,
-        error: null,
+        error: detailBlocked ? `detail pages blocked: ${detailBlocked}` : null,
+        channel: 'http', status: 'ok', http_status: lastStatus, duration_ms: Date.now() - started,
       });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errors.push({ portal, message });
       footers.push(`${portal} error: ${message}`);
-      recordRun({ portal, tier: null, http_ok: 0, html_length: null, cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message });
+      recordRun({
+        portal, tier: 0, http_ok: 0, html_length: null, cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0,
+        field_presence: null, error: message, channel: 'http', status: 'error', http_status: null, duration_ms: Date.now() - started,
+      });
     }
   }
 
@@ -208,7 +312,7 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
 
 // CLI entry point
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  hunt().catch(err => {
+  hunt({ portals: CLI_PORTALS }).catch(err => {
     if (!JSON_MODE) console.error('[hunt] Fatal:', err.message);
     else process.stdout.write(JSON.stringify({ new: [], counts: {}, errors: [{ message: err.message }] }) + '\n');
     process.exit(1);

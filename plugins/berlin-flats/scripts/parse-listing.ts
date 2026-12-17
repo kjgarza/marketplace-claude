@@ -24,6 +24,45 @@ function parseFloatDe(str: string): number | null {
   return isNaN(num) ? null : num;
 }
 
+const BERLIN_TZ = "Europe/Berlin";
+
+function berlinParts(d: Date): { y: number; m: number; d: number } {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: BERLIN_TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  return { y: Number(p.year), m: Number(p.month), d: Number(p.day) };
+}
+
+/** "+01:00" / "+02:00": Berlin's UTC offset at the given instant. */
+function berlinOffset(at: Date): string {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: BERLIN_TZ, timeZoneName: "longOffset" });
+  const name = f.formatToParts(at).find((x) => x.type === "timeZoneName")?.value ?? "GMT+01:00";
+  const m = name.match(/GMT([+-]\d{2}):?(\d{2})?/);
+  return m ? `${m[1]}:${m[2] ?? "00"}` : "+01:00";
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * "Heute, 09:04" / "Gestern, 18:30" become an ISO timestamp (Berlin offset) against `now`;
+ * "17.12.2026" becomes the ISO date. Anything else is null.
+ */
+export function parseGermanDate(text: string, now: Date = new Date()): string | null {
+  const rel = text.match(/(Heute|Gestern),?\s*(\d{1,2}):(\d{2})/i);
+  if (rel) {
+    const { y, m, d } = berlinParts(now);
+    const day = new Date(Date.UTC(y, m - 1, d - (/gestern/i.test(rel[1]) ? 1 : 0), 12));
+    const offset = berlinOffset(day);
+    return `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}T${pad(Number(rel[2]))}:${rel[3]}:00${offset}`;
+  }
+  const abs = text.match(/(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)/);
+  if (abs) {
+    const [d, m, y] = [Number(abs[1]), Number(abs[2]), Number(abs[3])];
+    const check = new Date(Date.UTC(y, m - 1, d));
+    if (check.getUTCMonth() === m - 1 && check.getUTCDate() === d) return `${y}-${pad(m)}-${pad(d)}`;
+  }
+  return null;
+}
+
 const HTML_ENTITIES: Record<string, string> = {
   "&amp;": "&",
   "&lt;": "<",
@@ -108,32 +147,77 @@ function wbsMarker(item: InberlinwohnenItem): boolean {
   return detectWbs(item.title);
 }
 
-export function parseSearchResults(html: string, portal: string): Listing[] {
+interface LdFacts { title?: string; description?: string; cold_rent?: number; sqm?: number; rooms?: number }
+
+const LD_NOISE = new Set(['ImageObject', 'WebSite', 'BreadcrumbList', 'Organization', 'WebPage']);
+
+function numberFrom(v: unknown): number | undefined {
+  if (v === null || v === undefined) return undefined;
+  const n = typeof v === 'number' ? v : parseFloatDe(String(v));
+  return n !== null && Number.isFinite(n) ? n : undefined;
+}
+
+function kleinanzeigenJsonLd($: cheerio.CheerioAPI): LdFacts {
+  const out: LdFacts = {};
+  $('script[type="application/ld+json"]').each((_, el) => {
+    let data: unknown;
+    try { data = JSON.parse($(el).text()); } catch { return; }
+    const nodes = (Array.isArray(data) ? data : [data]).flatMap((n) => (n && typeof n === 'object' && Array.isArray((n as { '@graph'?: unknown })['@graph']) ? (n as { '@graph': unknown[] })['@graph'] : [n]));
+    for (const n of nodes as Array<Record<string, unknown>>) {
+      if (!n || typeof n !== 'object') continue;
+      const types = ([] as unknown[]).concat(n['@type'] ?? []).map(String);
+      if (types.length === 0 || types.every((t) => LD_NOISE.has(t))) continue;
+      const offers = n.offers as Record<string, unknown> | undefined;
+      const floor = n.floorSize as Record<string, unknown> | undefined;
+      out.title ??= typeof n.name === 'string' ? n.name : undefined;
+      out.description ??= typeof n.description === 'string' ? n.description : undefined;
+      out.cold_rent ??= numberFrom(offers?.price ?? n.price);
+      out.sqm ??= numberFrom(floor?.value);
+      out.rooms ??= numberFrom(n.numberOfRooms);
+    }
+  });
+  return out;
+}
+
+export function parseSearchResults(html: string, portal: string, now: Date = new Date()): Listing[] {
   const $ = cheerio.load(html);
   const listings: Listing[] = [];
 
   if (portal === 'kleinanzeigen') {
-    $('article.aditem').each((_, el) => {
-      const $el = $(el);
-      const anchor = $el.find('a.ellipsis').first();
-      const href = anchor.attr('href') || '';
+    // Cards carry no stable class names: anchor on the ad link, then read the nearest <article>.
+    const seen = new Set<string>();
+    $('a[href*="/s-anzeige/"]').each((_, a) => {
+      const href = $(a).attr('href') || '';
+      // Only the apartment-rental category (-203-); skip anything else the page links to.
+      if (!/-203-/.test(href)) return;
+      const art = $(a).closest('article');
+      if (!art.length) return;
       const url = href.startsWith('http') ? href : `https://www.kleinanzeigen.de${href}`;
+      const external_id = canonicalExternalId(portal, url);
+      if (seen.has(external_id)) return;
+      seen.add(external_id);
 
-      // Filter to apartment rental category (-203-) only; skip jobs, products, etc.
-      // Note: when using categoryId=203 in URL, all results should be -203-, but guard anyway
-      if (href && href.includes('/s-anzeige/') && !/-203-/.test(href)) return;
-
-      const external_id = canonicalExternalId(portal, url) || $el.attr('data-adid') || url;
-      const priceText = $el.find('.aditem-main--middle--price-shipping--price').first().text().trim();
+      const texts = art.find('span, p, h3').map((_, e) => $(e).clone().children().remove().end().text().replace(/\s+/g, ' ').trim()).get();
+      const title = art.find('h3 a').first().text().replace(/\s+/g, ' ').trim() || ($(a).attr('aria-label') ?? '').trim();
+      const location = texts.find((t) => /^\d{5}\s+\S/.test(t)) ?? '';
+      const specs = texts.find((t) => /\d\s*m²/.test(t) || /\d\s*Zi\./.test(t)) ?? '';
+      const price = texts.find((t) => /^\d[\d.,]*\s*€(\s*VB)?$/.test(t)) ?? '';
+      const sqmM = specs.match(/(\d[\d.,]*)\s*m²/);
+      const roomsM = specs.match(/(\d+(?:,\d)?)\s*Zi\./);
+      const description = art.find('h3').first().nextAll('p').map((_, e) => $(e).text().replace(/\s+/g, ' ').trim()).get()
+        .find((t) => t && t !== specs && !/^\d[\d.,]*\s*€/.test(t)) ?? null;
       listings.push({
         portal,
         external_id,
         url,
-        title: anchor.text().trim(),
-        cold_rent: parseEurDe(priceText),
-        district: cleanDistrict($el.find('.aditem-main--top--left').text().trim()),
-        postcode: extractPostcode($el.find('.aditem-main--top--left').text()),
-        posted_at: $el.find('.aditem-main--top--right').text().trim(),
+        title,
+        description,
+        cold_rent: parseEurDe(price),
+        sqm: sqmM ? parseFloatDe(sqmM[1]) : null,
+        rooms: roomsM ? parseFloatDe(roomsM[1]) : null,
+        district: cleanDistrict(location),
+        postcode: extractPostcode(location),
+        posted_at: parseGermanDate(art.text().replace(/\s+/g, ' '), now),
       });
     });
   }
@@ -206,30 +290,37 @@ export function parseSearchResults(html: string, portal: string): Listing[] {
   return listings;
 }
 
-export function parseDetail(html: string, portal: string, url: string): Listing {
+export function parseDetail(html: string, portal: string, url: string, now: Date = new Date()): Listing {
   const $ = cheerio.load(html);
   const listing: Listing = { portal, url };
 
   if (portal === 'kleinanzeigen') {
-    listing.title = $('h1#viewad-title').text().trim() || $('h1').first().text().trim();
-    listing.cold_rent = parseEurDe($('h2#viewad-price').text());
+    // JSON-LD first: offer/residence blocks (the page also carries ImageObject and WebSite noise).
+    const ld = kleinanzeigenJsonLd($);
+    listing.title = ld.title ?? ($('h1#viewad-title').text().trim() || $('h1').first().text().trim());
+    listing.cold_rent = ld.cold_rent ?? parseEurDe($('h2#viewad-price').first().text());
     listing.warm_rent = null;
-    listing.description = $('#viewad-description-text').text().trim();
-    const locality = $('#viewad-locality').text().trim();
+    listing.description = $('#viewad-description-text').text().trim() || ld.description || '';
+    // The page repeats #viewad-locality (header and map block): read the first one only.
+    const locality = $('#viewad-locality').first().text().replace(/\s+/g, ' ').trim();
     listing.district = cleanDistrict(locality);
     listing.postcode = extractPostcode(locality);
 
-    let sqmText = '';
-    let roomsText = '';
+    // Detail list: each <li> holds the label as its own text and the value in --value.
+    let sqm: number | null = null;
+    let rooms: number | null = null;
     $('.addetailslist--detail').each((_, row) => {
-      const label = $(row).find('.addetailslist--detail--title').text();
       const value = $(row).find('.addetailslist--detail--value').text();
-      if (/wohnfl/i.test(label)) sqmText = value;
-      if (/zimmer/i.test(label)) roomsText = value;
+      const label = $(row).clone().find('.addetailslist--detail--value').remove().end().text().replace(/\s+/g, ' ').trim();
+      if (/^wohnfl/i.test(label)) sqm = parseFloatDe(value);
+      else if (/^zimmer$/i.test(label)) rooms = parseFloatDe(value);
+      else if (/^warmmiete|^gesamtmiete/i.test(label)) listing.warm_rent = parseEurDe(value);
     });
-    listing.sqm = parseFloatDe(sqmText);
-    listing.rooms = parseFloatDe(roomsText);
+    listing.sqm = ld.sqm ?? sqm;
+    listing.rooms = ld.rooms ?? rooms;
 
+    const dateText = $('#viewad-extra-info span').map((_, e) => $(e).text()).get().join(' ');
+    listing.posted_at = parseGermanDate(dateText, now);
     listing.external_id = canonicalExternalId(portal, $('meta[property="og:url"]').attr('content') || url);
 
     const imageUrls: string[] = [];

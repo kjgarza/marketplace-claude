@@ -116,7 +116,7 @@ export function getDb(dbPath = resolveDbPath()): SqliteDb {
   ensureColumn(_db, 'listings', 'reject_reason', 'TEXT');
   // Migration: verdict_at timestamps pipeline state changes (contacted/viewing/applied/…)
   ensureColumn(_db, 'listings', 'verdict_at', 'TEXT');
-  for (const col of ['postcode', 'channel', 'category', 'first_seen_at', 'last_seen_at', 'completeness']) {
+  for (const col of ['postcode', 'channel', 'category', 'first_seen_at', 'last_seen_at', 'completeness', 'detail_fetched_at']) {
     ensureColumn(_db, 'listings', col, 'TEXT');
   }
   ensureColumn(_db, 'runs', 'channel', 'TEXT');
@@ -205,10 +205,10 @@ export function insertIfNew(l: NewListingRow, now: string): number | null {
   const row = getDb().query(`
     INSERT INTO listings (portal, external_id, url, title, cold_rent, warm_rent, sqm, rooms,
       district, postcode, posted_at, scam_score, verdict, raw_json, reject_reason, channel,
-      category, completeness, first_seen_at, last_seen_at)
+      category, completeness, detail_fetched_at, first_seen_at, last_seen_at)
     VALUES ($portal, $external_id, $url, $title, $cold_rent, $warm_rent, $sqm, $rooms,
       $district, $postcode, $posted_at, $scam_score, $verdict, $raw_json, $reject_reason, $channel,
-      $category, $completeness, $now, $now)
+      $category, $completeness, $detail_fetched_at, $now, $now)
     ON CONFLICT(portal, external_id) DO NOTHING RETURNING id
   `).get({
     $portal: l.portal, $external_id: l.external_id, $url: l.url, $title: l.title ?? null,
@@ -216,7 +216,7 @@ export function insertIfNew(l: NewListingRow, now: string): number | null {
     $rooms: l.rooms ?? null, $district: l.district ?? null, $postcode: l.postcode ?? null,
     $posted_at: l.posted_at ?? null, $scam_score: l.scam_score ?? null, $verdict: l.verdict ?? 'pending',
     $raw_json: l.raw_json ?? null, $reject_reason: l.reject_reason ?? null, $channel: l.channel ?? null,
-    $category: l.category ?? null, $completeness: l.completeness ?? null, $now: now,
+    $category: l.category ?? null, $completeness: l.completeness ?? null, $detail_fetched_at: l.detail_fetched_at ?? null, $now: now,
   } as never) as { id: number } | null;
   return row?.id ?? null;
 }
@@ -253,6 +253,36 @@ export function mergeNonNull(portal: string, externalId: string, fields: Partial
   }
   db.query(`UPDATE listings SET ${sets.join(', ')} WHERE portal=$p AND external_id=$e`).run(params as never);
   return filled;
+}
+
+/** Record that the detail page was read and keep its full description for later re-evaluation. */
+export function markDetailFetched(portal: string, externalId: string, description: string | null | undefined, now: string): void {
+  const db = getDb();
+  const row = db.query('SELECT raw_json FROM listings WHERE portal=$p AND external_id=$e').get({ $p: portal, $e: externalId }) as { raw_json: string | null } | null;
+  if (!row) return;
+  let raw: Record<string, unknown> = {};
+  try { raw = row.raw_json ? JSON.parse(row.raw_json) : {}; } catch { raw = {}; }
+  if (description?.trim()) raw.description = description;
+  db.query('UPDATE listings SET detail_fetched_at=$now, raw_json=$raw WHERE portal=$p AND external_id=$e')
+    .run({ $now: now, $raw: JSON.stringify(raw), $p: portal, $e: externalId });
+}
+
+/**
+ * Seen listings that still wait for their detail page: stored from card data (incomplete), not
+ * yet judged by the user or filtered. Newest first.
+ */
+export function listDetailCandidates(portal: string, limit: number): Array<{ external_id: string; url: string }> {
+  return getDb().query(
+    `SELECT external_id, url FROM listings
+      WHERE portal=$portal AND verdict='pending' AND completeness='incomplete' AND detail_fetched_at IS NULL
+      ORDER BY first_seen_at DESC, id DESC LIMIT $limit`
+  ).all({ $portal: portal, $limit: limit }) as Array<{ external_id: string; url: string }>;
+}
+
+/** The ad is gone (404/410): stop asking for its detail page. Only a system `pending` row changes. */
+export function markGone(portal: string, externalId: string): void {
+  getDb().query("UPDATE listings SET verdict='filtered', reject_reason='gone' WHERE portal=$p AND external_id=$e AND verdict='pending' AND verdict_at IS NULL")
+    .run({ $p: portal, $e: externalId });
 }
 
 export function isSeen(portal: string, externalId?: string): boolean {
@@ -305,9 +335,9 @@ export function recordRun(run: RunRecord): void {
   const db = getDb();
   db.query(`
     INSERT INTO runs (portal, tier, http_ok, html_length, cards_found, new_count,
-      detail_ok, detail_total, field_presence, error)
+      detail_ok, detail_total, field_presence, error, channel, status, http_status, duration_ms)
     VALUES ($portal, $tier, $http_ok, $html_length, $cards_found, $new_count,
-      $detail_ok, $detail_total, $field_presence, $error)
+      $detail_ok, $detail_total, $field_presence, $error, $channel, $status, $http_status, $duration_ms)
   `).run({
     $portal: run.portal,
     $tier: run.tier,
@@ -319,6 +349,10 @@ export function recordRun(run: RunRecord): void {
     $detail_total: run.detail_total,
     $field_presence: run.field_presence,
     $error: run.error,
+    $channel: run.channel ?? null,
+    $status: run.status ?? null,
+    $http_status: run.http_status ?? null,
+    $duration_ms: run.duration_ms ?? null,
   } as never);
 }
 
