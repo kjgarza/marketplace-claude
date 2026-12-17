@@ -4,7 +4,7 @@ import * as cheerio from "cheerio";
 import type { PluginConfig } from "../types.ts";
 import { canonicalExternalId } from "../ids.ts";
 import { cleanDistrict, extractAddressPostcode } from "../districts.ts";
-import { detectWbs } from "../extract.ts";
+import { detectWbs, studentTagNote } from "../extract.ts";
 import {
   MAX_SEARCH_PAGES, absoluteUrl, clean, collectListings, findNextPageLink, numberDe, resolveWbs,
   type HttpSourceSpec, type Parsed, type SourceDeps, type SourceResult,
@@ -14,6 +14,8 @@ const PORTAL = "gesobau";
 const BASE = "https://www.gesobau.de";
 export const SEARCH_URL = `${BASE}/mieten/wohnungssuche/`;
 
+  // A site tag such as "Für Studierende" marks student-only housing; carry it as text so
+  // classifyCategory rejects the card before a detail page is fetched.
 export function parseCards(html: string): Parsed[] {
   const $ = cheerio.load(html);
   const out: Parsed[] = [];
@@ -33,7 +35,7 @@ export function parseCards(html: string): Parsed[] {
       external_id: canonicalExternalId(PORTAL, url),
       url,
       title,
-      description: null,
+      description: studentTagNote(tags),
       // The unlabelled card figure equals the detail page's "Miete inkl. NK": it is the Warmmiete.
       warm_rent: numberDe(facts.find((f) => /€/.test(f))),
       rooms: numberDe(facts.find((f) => /zimmer/i.test(f))),

@@ -5,7 +5,7 @@ import * as cheerio from "cheerio";
 import type { PluginConfig } from "../types.ts";
 import { canonicalExternalId } from "../ids.ts";
 import { cleanDistrict, extractAddressPostcode, extractPostcode } from "../districts.ts";
-import { detectWbs } from "../extract.ts";
+import { detectWbs, studentTagNote } from "../extract.ts";
 import {
   MAX_SEARCH_PAGES, absoluteUrl, clean, collectListings, findNextPageLink, numberDe, resolveWbs,
   type HttpSourceSpec, type Parsed, type SourceDeps, type SourceResult,
@@ -31,6 +31,8 @@ function pairs($: cheerio.CheerioAPI, scope: cheerio.Cheerio<any>): Pair[] {
 
 const pick = (ps: Pair[], label: RegExp): string | null => ps.find((p) => label.test(p.label) && p.value)?.value ?? null;
 
+  // A site tag such as "Für Studierende" marks student-only housing; carry it as text so
+  // classifyCategory rejects the card before a detail page is fetched.
 export function parseCards(html: string): Parsed[] {
   const $ = cheerio.load(html);
   const out: Parsed[] = [];
@@ -51,7 +53,7 @@ export function parseCards(html: string): Parsed[] {
       external_id: canonicalExternalId(PORTAL, url),
       url,
       title,
-      description: null,
+      description: studentTagNote(tags),
       // The card figure is the Warmmiete; the Nettokaltmiete arrives with the detail page.
       warm_rent: numberDe(pick(ps, /^warmmiete$/i)),
       cold_rent: numberDe(pick(ps, /^(?:netto)?kaltmiete$/i)),

@@ -6,7 +6,7 @@ import { getDb, resetDbForTests, setVerdict, insertIfNew, migrateCanonicalIds } 
 import { ingestListings } from "../ingest.ts";
 import { loadConfig } from "../config.ts";
 import { canonicalExternalId } from "../ids.ts";
-import { classifyCategory, detectWbs, extractFromText } from "../extract.ts";
+import { classifyCategory, detectWbs, extractFromText, studentTagNote } from "../extract.ts";
 import { matchDistrict, normalizePostcode } from "../districts.ts";
 import { evaluatePrefs } from "../prefs.ts";
 import { fitScore } from "../fit-score.ts";
@@ -241,6 +241,14 @@ describe("extract", () => {
     expect(classifyCategory("2 Zimmer suchen Nachmieter")).toBe("flat");
     expect(classifyCategory("Suche 3 Zimmer Wohnung")).toBe("wanted");
     expect(classifyCategory("Zwischenmiete 3 Monate")).toBe("furnished_temp");
+  });
+  test("student-only housing is its own category; a sales line is not", () => {
+    expect(classifyCategory("Nur für Studierende: WG-Zimmer auf dem GESOcampus")).toBe("student");
+    expect(classifyCategory("Wohnung", "Wohnungen exklusiv für Studierende und Azubis")).toBe("student");
+    expect(classifyCategory("Apartment im Studierendenwohnheim")).toBe("student");
+    expect(classifyCategory("3 Zimmer Altbau", "Ideal für Studenten oder Paare")).toBe("flat");
+    expect(studentTagNote(["Aufzug", "Für Studierende"])).toBe("Nur für Studierende");
+    expect(studentTagNote(["Balkon", "Mit WBS"])).toBeNull();
   });
   test("fills sqm and rooms on ingest", () => {
     useTempDb();

@@ -6,7 +6,7 @@ import * as cheerio from "cheerio";
 import { hunt, MAX_DETAIL_FETCHES } from "../hunt.ts";
 import { getDb, resetDbForTests } from "../db.ts";
 import { loadConfig } from "../config.ts";
-import { detectWbs } from "../extract.ts";
+import { classifyCategory, detectWbs } from "../extract.ts";
 import type { ScrapeResult } from "../types.ts";
 import { findNextPageLink, MAX_SEARCH_PAGES, numberDe, resolveWbs } from "../sources/common.ts";
 import * as degewo from "../sources/http-degewo.ts";
@@ -314,5 +314,14 @@ describe("hunt (municipal sources, saved pages)", () => {
     });
     expect(rows("degewo")).toHaveLength(10);
     expect(footers.find((f) => f.includes("degewo ok 10 cards"))).toContain("search stopped after 1 pages");
+  });
+});
+
+describe("student-only housing", () => {
+  test("GESOBAU cards tagged Für Studierende are classified student; others stay flats", () => {
+    const cards = gesobau.parseCards(SEARCH.gesobau);
+    const students = cards.filter((c) => classifyCategory(c.title, c.description) === "student");
+    expect(students.length).toBeGreaterThan(0);
+    for (const c of cards.filter((c) => !students.includes(c))) expect(c.description ?? null).toBeNull();
   });
 });
