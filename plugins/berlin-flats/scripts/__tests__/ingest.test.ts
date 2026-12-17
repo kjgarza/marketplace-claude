@@ -7,7 +7,7 @@ import { ingestListings } from "../ingest.ts";
 import { loadConfig } from "../config.ts";
 import { canonicalExternalId } from "../ids.ts";
 import { classifyCategory, detectWbs, extractFromText } from "../extract.ts";
-import { matchDistrict } from "../districts.ts";
+import { matchDistrict, normalizePostcode } from "../districts.ts";
 import { evaluatePrefs } from "../prefs.ts";
 import { fitScore } from "../fit-score.ts";
 import { parseSearchResults, parseDetail } from "../parse-listing.ts";
@@ -235,6 +235,29 @@ describe("target postcodes", () => {
     expect(matchDistrict(d, { district: "Schöneberg" }, pcs)).toBe("unknown");
     expect(matchDistrict(d, { district: "Berlin" }, pcs)).toBe("unknown");
     expect(matchDistrict(d, { district: "Spandau" }, pcs)).toBe("mismatch");
+  });
+  test("postcode format does not matter: number, padding or trailing city still match", () => {
+    const pcs = cfg.search.postcodes;
+    for (const pc of [10783, " 10783 ", "10783 Berlin"] as unknown as string[]) {
+      expect(matchDistrict(cfg.search.districts, { postcode: pc }, pcs)).toBe("match");
+    }
+  });
+  test("a stray 5-digit number in the ad text is not taken as the postcode", () => {
+    useTempDb();
+    const res = ingestListings([
+      flat({ district: "Schöneberg", description: "Kaution 12000 EUR, Nähe Büro 10117 Mitte" }),
+      flat({ url: "https://www.kleinanzeigen.de/s-anzeige/x/7-203-1", district: "Schöneberg", description: "Lage: Goltzstr. 5, 10781 Berlin" }),
+      flat({ url: "https://www.kleinanzeigen.de/s-anzeige/x/8-203-1", district: "Berlin", postcode: 10827 as unknown as string }),
+    ], { channel: "chrome", portal: "kleinanzeigen" }, cfg);
+    expect(res.new[0]).toMatchObject({ postcode: null, verdict: "pending" });
+    expect(res.new[1]).toMatchObject({ postcode: "10781", verdict: "filtered", reject_reason: "district" });
+    expect(res.new[2]).toMatchObject({ postcode: "10827", verdict: "pending" });
+  });
+  test("normalizePostcode accepts numbers and padding, rejects non-postcodes", () => {
+    expect(normalizePostcode(10827)).toBe("10827");
+    expect(normalizePostcode(" 10827 ")).toBe("10827");
+    expect(normalizePostcode("abc")).toBeNull();
+    expect(normalizePostcode(null)).toBeNull();
   });
   test("ingest filters a tier C listing and keeps a postcode-less one as incomplete", () => {
     useTempDb();

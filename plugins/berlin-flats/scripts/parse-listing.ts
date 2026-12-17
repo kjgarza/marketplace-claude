@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import type { Listing } from "./types.ts";
 import { canonicalExternalId } from "./ids.ts";
-import { cleanDistrict, extractPostcode } from "./districts.ts";
+import { cleanDistrict, extractPostcode, normalizePostcode } from "./districts.ts";
 import { detectWbs } from "./extract.ts";
 
 function parseEurDe(str: string): number | null {
@@ -98,7 +98,7 @@ function findDistrictField(address: InberlinwohnenItem['address']): string | nul
 
 function findZipField(address: InberlinwohnenItem['address']): string | null {
   const entry = address?.find((a): a is InberlinwohnenAddress => 'zipCode' in a);
-  return entry?.zipCode ?? null;
+  return normalizePostcode(entry?.zipCode);
 }
 
 // The finder marks WBS flats in the title ("Ankommen mit WBS 220") or, if present, a wbs flag.
@@ -158,7 +158,7 @@ export function parseSearchResults(html: string, portal: string): Listing[] {
             sqm: r.livingSpace || null,
             rooms: r.numberOfRooms || null,
             district: r.address?.quarter || r.address?.city || '',
-            postcode: r.address?.postcode ? String(r.address.postcode) : null,
+            postcode: normalizePostcode(r.address?.postcode),
             posted_at: r.creationDate || '',
           });
         }
@@ -254,7 +254,7 @@ export function parseDetail(html: string, portal: string, url: string): Listing 
           listing.sqm = expose.livingSpace || null;
           listing.rooms = expose.numberOfRooms || null;
           listing.district = expose.address?.quarter || expose.address?.city || '';
-          listing.postcode = expose.address?.postcode ? String(expose.address.postcode) : null;
+          listing.postcode = normalizePostcode(expose.address?.postcode);
           listing.description = expose.descriptionNote || '';
           const idMatch = url.match(/\/expose\/(\d+)/);
           listing.external_id = idMatch ? idMatch[1] : url.split('/').pop();

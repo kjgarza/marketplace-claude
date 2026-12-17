@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import type { IngestResult, Listing, PluginConfig, RawListing } from "./types.ts";
 import { canonicalExternalId } from "./ids.ts";
 import { classifyCategory, detectWbs, extractFromText } from "./extract.ts";
-import { cleanDistrict, extractPostcode } from "./districts.ts";
+import { cleanDistrict, extractAddressPostcode, extractPostcode, normalizePostcode } from "./districts.ts";
 import { evaluatePrefs } from "./prefs.ts";
 import { scamScore } from "./scam-score.ts";
 import { getDb, insertIfNew, mergeNonNull } from "./db.ts";
@@ -77,7 +77,7 @@ export function ingestListings(
 
     const external_id = canonicalExternalId(portal, r.url, r.external_id);
     const text = extractFromText(r.title, r.description);
-    const postcode = r.postcode ?? extractPostcode(r.district) ?? extractPostcode(r.title) ?? extractPostcode(r.description);
+    const postcode = normalizePostcode(r.postcode) ?? extractPostcode(r.district) ?? extractAddressPostcode(r.title) ?? extractAddressPostcode(r.description);
     const fields: Partial<Listing> = {
       title: r.title.trim(),
       cold_rent: r.cold_rent ?? null,
