@@ -49,6 +49,7 @@ export interface Listing {
   category?: string | null;
   channel?: string | null;
   completeness?: string | null;
+  detail_fetched_at?: string | null;
   first_seen_at?: string | null;
   last_seen_at?: string | null;
   posted_at?: string | null;
@@ -78,6 +79,11 @@ export interface RawListing {
   /** True when the source says a WBS is required. */
   wbs?: boolean | null;
   published_at?: string | null;
+  /**
+   * HTTP sources: true when the row comes from the detail page, false when only card data was
+   * available (it is stored incomplete and completed on a later run). Absent for other sources.
+   */
+  has_detail?: boolean;
 }
 
 export interface IngestResult {
@@ -113,9 +119,12 @@ export interface ScamResult {
 
 export interface ScrapeResult {
   html: string;
+  /** 1 = served, 0 = blocked or failed. Kept for the health check. */
   tier: number;
   url: string;
-  via?: string;
+  state: "ok" | "blocked" | "error";
+  status: number | null;
+  ms: number;
   error?: string;
 }
 
@@ -132,4 +141,9 @@ export interface RunRecord {
   detail_total: number;
   field_presence: string | null;
   error: string | null;
+  channel?: string | null;
+  /** ok | empty | blocked | error */
+  status?: string | null;
+  http_status?: number | null;
+  duration_ms?: number | null;
 }
