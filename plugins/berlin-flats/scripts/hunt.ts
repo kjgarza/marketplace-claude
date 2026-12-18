@@ -8,7 +8,7 @@ import { evaluatePortalHealth } from './health.ts';
 import type { Listing, PluginConfig, RawListing, ScrapeResult, SearchCriteria } from "./types.ts";
 import { ingestListings } from './ingest.ts';
 import { evaluatePrefs } from './prefs.ts';
-import { classifyCategory, detectWbs } from './extract.ts';
+import { categoryOptions, classifyCategory, detectWbs } from './extract.ts';
 import { fitScore } from './fit-score.ts';
 import { footerLine, groupListings } from './report.ts';
 
@@ -45,25 +45,24 @@ const KA_DISTRICT_PAGES: Record<string, string> = {
 /** At most this many detail pages are fetched per portal per run; the rest wait for the next run. */
 export const MAX_DETAIL_FETCHES = 10;
 
-// ImmoScout24: district slug for path-based URL (more reliable than geocodes for sub-districts)
-const IS24_DISTRICT_SLUGS: Record<string, string> = {
-  'Mitte':           'mitte',
-  'Prenzlauer Berg': 'prenzlauer-berg',
-  'Friedrichshain':  'friedrichshain',
-  'Kreuzberg':       'kreuzberg',
-  'Neukölln':        'neukoelln',
-  'Schöneberg':      'schoeneberg',
-  'Charlottenburg':  'charlottenburg',
-  'Wilmersdorf':     'wilmersdorf',
-  'Steglitz':        'steglitz',
-  'Tempelhof':       'tempelhof',
+// ImmoScout24: district -> [Bezirk slug, Ortsteil slug]. The search path needs both:
+// /Suche/de/berlin/berlin/<bezirk>/<ortsteil>/wohnung-mieten. Berlin-wide, Ortsteil-only and geocode
+// URLs returned ImmoScout24's own 404 page (live check in Chrome, 2026-12-18).
+// Only Schöneberg is verified; the others are best guesses.
+const IS24_DISTRICT_SLUGS: Record<string, [string, string]> = {
+  'Schöneberg':      ['tempelhof-schoeneberg', 'schoeneberg'],   // verified 2026-12-18
+  'Kreuzberg':       ['friedrichshain-kreuzberg', 'kreuzberg'],  // unverified
+  'Friedrichshain':  ['friedrichshain-kreuzberg', 'friedrichshain'], // unverified
+  'Prenzlauer Berg': ['pankow', 'prenzlauer-berg'],              // unverified
+  'Charlottenburg':  ['charlottenburg-wilmersdorf', 'charlottenburg'], // unverified
+  'Wilmersdorf':     ['charlottenburg-wilmersdorf', 'wilmersdorf'],    // unverified
 };
 
 /** One search URL per configured district (deduplicated); the whole city when none is usable. */
 export function buildSearchUrls(portal: string, criteria: SearchCriteria): string[] {
   const {
     districts = [],
-    max_cold_rent_eur = 1600,
+    max_warm_rent_eur = 2000,
     min_rooms = 2,
     min_sqm = 55,
   } = criteria;
@@ -74,19 +73,12 @@ export function buildSearchUrls(portal: string, criteria: SearchCriteria): strin
   }
 
   if (portal === 'immoscout24') {
-    const slugs = districts.map((d) => IS24_DISTRICT_SLUGS[d]).filter((x): x is string => !!x);
-    const locations = slugs.length ? [...new Set(slugs)].map((slug) => `berlin/${slug}`) : ['berlin'];
-    return locations.map((locationPath) => {
-      const params = new URLSearchParams({
-        price: `-${max_cold_rent_eur}`,
-        numberofrooms: `${min_rooms}.0-`,
-        livingspace: `${min_sqm}.0-`,
-        sorting: '2',
-        pricetype: 'rentpermonth',
-        realestatetype: 'apartment',
-      });
-      return `https://www.immobilienscout24.de/Suche/de/${locationPath}/wohnung-mieten?${params}`;
-    });
+    // No verified Berlin-wide URL exists, so districts without a slug are skipped (no URL, no hunt).
+    const paths = districts.map((d) => IS24_DISTRICT_SLUGS[d]).filter((x): x is [string, string] => !!x)
+      .map(([bezirk, ortsteil]) => `berlin/berlin/${bezirk}/${ortsteil}`);
+    // Param order matches the URL verified in Chrome. pricetype=calculatedtotalrent filters on warm rent.
+    const query = `price=-${max_warm_rent_eur}.0&pricetype=calculatedtotalrent&numberofrooms=${min_rooms}.0-&livingspace=${min_sqm}.0-&sorting=2`;
+    return [...new Set(paths)].map((p) => `https://www.immobilienscout24.de/Suche/de/${p}/wohnung-mieten?${query}`);
   }
 
   if (portal === 'inberlinwohnen') {
@@ -153,7 +145,7 @@ function mergeDetail(card: Listing, detail: Listing): Listing {
 
 /** True when card data alone already rules the listing out: it needs no detail page. */
 function rejectedByCard(card: Listing, cfg: PluginConfig): boolean {
-  if (classifyCategory(card.title, card.description) !== 'flat') return true;
+  if (classifyCategory(card.title, card.description, categoryOptions(cfg.profile)) !== 'flat') return true;
   if (detectWbs(card.title, card.description) && cfg.profile.wbs !== true) return true;
   return evaluatePrefs(card, cfg.search).status === 'reject';
 }

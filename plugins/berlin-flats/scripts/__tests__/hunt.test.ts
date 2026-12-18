@@ -49,9 +49,9 @@ describe("buildSearchUrls", () => {
   test("ImmoScout24 builds a URL per district too", () => {
     const urls = buildSearchUrls("immoscout24", six);
     expect(urls).toHaveLength(6);
-    expect(urls.some((u) => u.includes("berlin/schoeneberg"))).toBe(true);
-    expect(urls.some((u) => u.includes("berlin/wilmersdorf"))).toBe(true);
-    expect(urls[0]).toContain("price=-2000");
+    expect(urls.some((u) => u.includes("berlin/berlin/tempelhof-schoeneberg/schoeneberg/"))).toBe(true);
+    expect(urls.some((u) => u.includes("berlin/berlin/charlottenburg-wilmersdorf/wilmersdorf/"))).toBe(true);
+    expect(urls[0]).toContain("price=-2200.0&pricetype=calculatedtotalrent");
   });
 
   test("rejects unknown portals", () => {
