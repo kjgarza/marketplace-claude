@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildSearchUrls } from "../hunt.ts";
-import { parseSearchResults } from "../parse-listing.ts";
+import { parseImmoscoutAreaCount, parseSearchResults } from "../parse-listing.ts";
+import { hasTerm } from "../prefs.ts";
 import { categoryOptions, classifyCategory } from "../extract.ts";
 
 const html = readFileSync(join(import.meta.dir, "fixtures", "immoscout-search-cards.html"), "utf8");
@@ -33,9 +34,20 @@ describe("ImmoScout24 card parsing and noise filters", () => {
   const cat = (id: string, opts = strict) => classifyCategory(byId(id).title, byId(id).description, opts);
 
   test("one card per unique expose link, with fields from the card text", () => {
-    expect(cards.map((c) => c.external_id)).toEqual(["100000001", "100000002", "100000003", "100000004", "100000005"]);
+    expect(cards.map((c) => c.external_id)).toEqual(["100000001", "100000002", "100000003", "100000004", "100000005", "100000006", "100000007"]);
     const c = byId("100000005");
     expect(c).toMatchObject({ warm_rent: 1900, sqm: 102, rooms: 3, district: "Schöneberg", url: "https://www.immobilienscout24.de/expose/100000005" });
+  });
+
+  test("cards after the angrenzende Regionen heading are tagged spillover; a repeated in-area card is not", () => {
+    expect(cards.filter((c) => c.spillover).map((c) => c.external_id)).toEqual(["100000006", "100000007"]);
+    expect(byId("100000005").spillover).toBeUndefined();
+  });
+
+  test("in-area count comes from the h1 or title", () => {
+    expect(parseImmoscoutAreaCount(html)).toBe(13);
+    expect(parseImmoscoutAreaCount("<html><body><h1>5 Mietwohnungen in Wilmersdorf (Berlin)</h1></body></html>")).toBe(5);
+    expect(parseImmoscoutAreaCount("<html><body><h1>Nichts</h1></body></html>")).toBeNull();
   });
 
   test("a price range is not a rent", () => {
@@ -55,5 +67,22 @@ describe("ImmoScout24 card parsing and noise filters", () => {
   });
   test("unbefristet is never fixed-term", () => {
     expect(classifyCategory("Wohnung", "unbefristeter Mietvertrag, keine Befristung", strict)).toBe("flat");
+  });
+
+  test("Zwischenmiete is rejected by the existing furnished_temp rule (sublet)", () => {
+    expect(cat("100000007")).toBe("furnished_temp");
+    expect(classifyCategory("Wohnung zur Untermiete", "", strict)).toBe("furnished_temp");
+  });
+});
+
+describe("WG deal breaker", () => {
+  test.each([
+    "Big City Life – 5 Zimmer. 1 WG",
+    "Five Rooms, One Vibe – WG-Living",
+    "Frisch renovierte Wohnung sucht neue Mieter, WG-Geeignet",
+  ])("matches %s", (text) => expect(hasTerm(text.toLowerCase(), "WG")).toBe(true));
+
+  test.each(["Helle Wohnung am Park", "Gewerbe nicht gestattet", "Wohnungstausch"])("does not match %s", (text) => {
+    expect(hasTerm(text.toLowerCase(), "WG")).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { fileURLToPath } from "node:url";
 import { fetchPage as defaultFetchPage } from './scrape.ts';
-import { parseSearchResults, parseDetail } from './parse-listing.ts';
+import { parseSearchResults, parseDetail, parseImmoscoutAreaCount } from './parse-listing.ts';
+import { matchDistrict } from './districts.ts';
 import { isSeen, listDetailCandidates, markGone, recordRun } from './db.ts';
 import { loadConfig } from './config.ts';
 import { evaluatePortalHealth } from './health.ts';
@@ -48,14 +49,14 @@ export const MAX_DETAIL_FETCHES = 10;
 // ImmoScout24: district -> [Bezirk slug, Ortsteil slug]. The search path needs both:
 // /Suche/de/berlin/berlin/<bezirk>/<ortsteil>/wohnung-mieten. Berlin-wide, Ortsteil-only and geocode
 // URLs returned ImmoScout24's own 404 page (live check in Chrome, 2026-12-18).
-// Only Schöneberg is verified; the others are best guesses.
+// All six slugs verified live in Chrome, 2026-12-18.
 const IS24_DISTRICT_SLUGS: Record<string, [string, string]> = {
-  'Schöneberg':      ['tempelhof-schoeneberg', 'schoeneberg'],   // verified 2026-12-18
-  'Kreuzberg':       ['friedrichshain-kreuzberg', 'kreuzberg'],  // unverified
-  'Friedrichshain':  ['friedrichshain-kreuzberg', 'friedrichshain'], // unverified
-  'Prenzlauer Berg': ['pankow', 'prenzlauer-berg'],              // unverified
-  'Charlottenburg':  ['charlottenburg-wilmersdorf', 'charlottenburg'], // unverified
-  'Wilmersdorf':     ['charlottenburg-wilmersdorf', 'wilmersdorf'],    // unverified
+  'Schöneberg':      ['tempelhof-schoeneberg', 'schoeneberg'],
+  'Kreuzberg':       ['friedrichshain-kreuzberg', 'kreuzberg'],
+  'Friedrichshain':  ['friedrichshain-kreuzberg', 'friedrichshain'],
+  'Prenzlauer Berg': ['pankow', 'prenzlauer-berg'],
+  'Charlottenburg':  ['charlottenburg-wilmersdorf', 'charlottenburg'],
+  'Wilmersdorf':     ['charlottenburg-wilmersdorf', 'wilmersdorf'],
 };
 
 /** One search URL per configured district (deduplicated); the whole city when none is usable. */
@@ -187,8 +188,22 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
           continue;
         }
         htmlLength += res.html.length;
-        for (const card of parseSearchResults(res.html, portal, now)) {
-          if (card.external_id && !byId.has(card.external_id)) byId.set(card.external_id, card);
+        const pageCards = parseSearchResults(res.html, portal, now);
+        const areaCount = portal === 'immoscout24' ? parseImmoscoutAreaCount(res.html) : null;
+        // "Weitere Treffer in angrenzenden Regionen" cards are outside the searched area: they stay only when
+        // their own district is a configured one. One expose ID is kept once per run, in-area copy preferred.
+        let spill = 0, spillDropped = 0;
+        for (const card of pageCards) {
+          if (!card.external_id) continue;
+          if (card.spillover) {
+            spill++;
+            if (matchDistrict(cfg.search.districts, card) !== 'match') { spillDropped++; continue; }
+          }
+          const prev = byId.get(card.external_id);
+          if (!prev || (prev.spillover && !card.spillover)) byId.set(card.external_id, card);
+        }
+        if (areaCount !== null || spill > 0) {
+          log(`[hunt] page: ${pageCards.length} cards, in-area count ${areaCount ?? '?'}, spillover ${spill} (${spillDropped} dropped)`);
         }
       }
       const cards = [...byId.values()];

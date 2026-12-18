@@ -180,6 +180,38 @@ function kleinanzeigenJsonLd($: cheerio.CheerioAPI): LdFacts {
 }
 
 const IS24_MIN_CARD_TEXT = 60;
+const IS24_SPILLOVER_HEADING = /Weitere Treffer in angrenzenden Regionen/i;
+
+/**
+ * ImmoScout24 district pages end with a "Weitere Treffer in angrenzenden Regionen" section: cards from
+ * neighbouring areas. Returns the expose ids that appear only after that heading (document order).
+ */
+function immoscoutSpilloverIds($: cheerio.CheerioAPI): Set<string> {
+  const inArea = new Set<string>();
+  const after = new Set<string>();
+  let past = false;
+  $('*').each((_, el) => {
+    if (!past) {
+      const own = $(el).contents().filter((_, n) => n.type === 'text').text();
+      if (IS24_SPILLOVER_HEADING.test(own)) { past = true; return; }
+    }
+    if ($(el).is('a')) {
+      const id = ($(el).attr('href') || '').match(/\/expose\/(\d+)/)?.[1];
+      if (id) (past ? after : inArea).add(id);
+    }
+  });
+  return new Set([...after].filter((id) => !inArea.has(id)));
+}
+
+/** In-area hit count from the page title or h1 ("13 Wohnungen mieten in Schöneberg", "5 Mietwohnungen in Wilmersdorf"). */
+export function parseImmoscoutAreaCount(html: string): number | null {
+  const $ = cheerio.load(html);
+  for (const text of [$('h1').first().text(), $('title').first().text()]) {
+    const m = text.replace(/\s+/g, ' ').match(/(\d[\d.]*)\s+(?:Miet)?[Ww]ohnungen?(?:\s+mieten)?\s+in\b/);
+    if (m) return parseInt(m[1].replace(/\./g, ''), 10);
+  }
+  return null;
+}
 
 /**
  * ImmoScout24 result cards: one per unique a[href*="/expose/<digits>"]. Walk up from the link until the
@@ -190,6 +222,7 @@ const IS24_MIN_CARD_TEXT = 60;
 function parseImmoscoutCardLinks($: cheerio.CheerioAPI): Listing[] {
   const out: Listing[] = [];
   const seen = new Set<string>();
+  const spill = immoscoutSpilloverIds($);
   $('a[href*="/expose/"]').each((_, a) => {
     const id = ($(a).attr('href') || '').match(/\/expose\/(\d+)/)?.[1];
     if (!id || seen.has(id)) return;
@@ -219,6 +252,7 @@ function parseImmoscoutCardLinks($: cheerio.CheerioAPI): Listing[] {
       district: locM ? cleanDistrict(locM[1]) : '',
       description: text,
       posted_at: '',
+      ...(spill.has(id) ? { spillover: true } : {}),
     });
   });
   return out;

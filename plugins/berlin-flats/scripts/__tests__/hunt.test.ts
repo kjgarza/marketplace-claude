@@ -284,3 +284,25 @@ describe("hunt (Kleinanzeigen, saved pages)", () => {
     expect(flats.filter((r) => r.sqm != null && r.rooms != null).length / flats.length).toBeGreaterThanOrEqual(0.85);
   });
 });
+
+describe("hunt (ImmoScout24 spillover)", () => {
+  test("spillover cards outside the configured districts are dropped; an ID seen on two district pages is stored once", async () => {
+    useTempDb();
+    const base = open();
+    const cfg = { ...base, search: { ...base.search, districts: ["Schöneberg", "Kreuzberg"] } };
+    const page = fx("immoscout-search-cards.html");
+    const calls: string[] = [];
+    const fetchPage = async (url: string): Promise<ScrapeResult> => {
+      calls.push(url);
+      return url.includes("/Suche/de/") ? ok(url, page) : fail(url, "error", 500);
+    };
+    await hunt({ portals: ["immoscout24"], jsonMode: true, cfg, fetchPage });
+    const detail = (id: string) => calls.filter((u) => u.endsWith(`/expose/${id}`)).length;
+    expect(calls.filter((u) => u.includes("/Suche/de/"))).toHaveLength(2);
+    expect(detail("100000006")).toBe(0);  // Gesundbrunnen spillover: dropped before any detail fetch
+    expect(detail("100000005")).toBe(1);  // on both pages (and as spillover), fetched once
+    const ids = rows().map((r) => String(r.external_id));
+    expect(ids).toContain("100000007");   // Kreuzberg spillover: district is configured, the category rule filters it
+    expect(rows().find((r) => r.external_id === "100000007")?.reject_reason).toBe("furnished_temp");
+  });
+});
