@@ -34,7 +34,7 @@ const CATEGORY_RULES: Array<{ category: Category; pattern: RegExp; titleOnly?: b
   { category: "student", pattern: /(?:\bnur|\bexklusiv|\bausschlie(?:ß|ss)lich)\s+(?:für|an)\s+(?:studierende|studenten|student\*innen|azubis)|studierendenwohn|studentenwohn|studierendenapartment|studentenapartment|\bstudierendenheim/i },
   // Age-restricted housing: "Seniorenresidenz … erst ab 60 Jahren", "für Menschen ab 65 Jahren",
   // "Wohnen mit Service für Senioren". "seniorengerecht" / "barrierefrei" describe an ordinary flat.
-  { category: "senior", pattern: /seniorenresidenz|seniorenwohn|seniorenheim|betreutes wohnen|(?:nur|exklusiv|ausschlie(?:ß|ss)lich|service)\s+(?:für|an)\s+senior(?:en|innen)|(?:erst|nur|menschen|personen|mieter(?:innen)?)\s+ab\s+[5-9]\d\s+jahren/i },
+  { category: "senior", pattern: /seniorenresidenz|seniorenwohn|seniorenheim|betreutes wohnen|(?:nur|exklusiv|ausschlie(?:ß|ss)lich|service)\s+(?:für|an)\s+senior(?:en|innen)|(?:erst|nur|menschen|personen|senior(?:en|innen)|mieter(?:innen)?)\s+ab\s+[5-9]\d\s+jahren|für ältere menschen/i },
   { category: "room", pattern: /wg-?zimmer|zimmer in (?:einer |der )?wg|\bwg-?mitbewohner|\bmitbewohner/i },
   // ImmoScout24 cards: "Nachvermietung ab Aug. ... 1.187–1.313 €" is a price range for a flat that is not
   // a live advert yet; "deaktiviert vor 6 T." marks an advert that was taken down.

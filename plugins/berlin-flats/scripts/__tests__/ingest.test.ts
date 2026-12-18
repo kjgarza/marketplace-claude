@@ -262,6 +262,8 @@ describe("extract", () => {
     expect(classifyCategory("Seniorenwohnung mit Service über SOPHIA")).toBe("senior");
     expect(classifyCategory("Komfortables Wohnen mit Service für Senioren")).toBe("senior");
     expect(classifyCategory("Zurücklehnen & genießen", "Wohnungen für Menschen ab 65 Jahren")).toBe("senior");
+    expect(classifyCategory("1-Zimmer Wohnung - Für Senioren ab 60 Jahren")).toBe("senior");
+    expect(classifyCategory("2 Zimmer", "Wohnungen für ältere Menschen mit WBS")).toBe("senior");
     expect(classifyCategory("4 Zimmer Altbau, seniorengerecht und barrierefrei")).toBe("flat");
     expect(classifyCategory("3 Zimmer", "Ruhige Hausgemeinschaft, auch für Senioren geeignet")).toBe("flat");
   });
