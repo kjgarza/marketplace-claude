@@ -6,13 +6,14 @@
 //   bun scripts/queue.ts pending    # only pending listings
 //   bun scripts/queue.ts triage     # pending + review (default)
 //   bun scripts/queue.ts rank       # triage set sorted by fit score (desc)
+//   bun scripts/queue.ts groups     # Matches / Near misses / Incomplete, ranked, as text
 //   bun scripts/queue.ts compare    # accepted→offer listings with fit scores
 //   bun scripts/queue.ts pipeline   # contacted/viewing/applied/offer with days_in_state
 //   bun scripts/queue.ts qualifying # print the DOD qualifying_count (number)
 import { getQueue, countQualifying, getByVerdicts } from './db.ts';
 import { fitScore } from './fit-score.ts';
 import { loadConfig } from './config.ts';
-import { groupOf } from './report.ts';
+import { groupListings, groupOf, renderGroups } from './report.ts';
 import type { Listing, PluginConfig } from './types.ts';
 
 function shapeListing(r: Listing) {
@@ -66,6 +67,13 @@ if (import.meta.main) {
   // machine-checkable (PASS if >= 1). See DOD.md.
   if (arg === 'qualifying') {
     process.stdout.write(countQualifying() + '\n');
+    process.exit(0);
+  }
+
+  // Human view for the Chrome hunt: Matches / Near misses / Incomplete over the open queue.
+  if (arg === 'groups') {
+    const rows = [...getQueue('review'), ...getQueue('pending')];
+    process.stdout.write(renderGroups(groupListings(rows), loadConfig()) + '\n');
     process.exit(0);
   }
 

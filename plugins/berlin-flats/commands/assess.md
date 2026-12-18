@@ -24,10 +24,10 @@ done
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/assess.ts --id $1
 ```
 
-**If `$1` is a URL:** fetch the expose page (browser tools for ImmoScout24 — its bot wall blocks plain HTTP; WebFetch is fine for Kleinanzeigen). Extract into a listing JSON: `url`, `title`, `description` (Objektbeschreibung + Ausstattung + Lage text), `cold_rent`, `warm_rent`, `sqm`, `rooms`, `district`, `posted_at` (Veröffentlicht date), plus any Kaution/Nebenkosten figures into the description. Then:
+**If `$1` is a URL:** fetch the expose page (browser tools for ImmoScout24 — its bot wall blocks plain HTTP; WebFetch is fine for Kleinanzeigen). Extract into a listing JSON: `url`, `title`, `description` (Objektbeschreibung + Ausstattung + Lage text), `cold_rent`, `warm_rent`, `sqm`, `rooms`, `district`, `posted_at` (Veröffentlicht date), plus any Kaution/Nebenkosten figures into the description. Write the JSON to a file with `Write` (never into a shell argument: ad text contains quotes and `$`), then:
 
 ```bash
-cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/assess.ts --json '<listing json>' --save
+cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/assess.ts --json-file <path-to-listing.json> --save
 ```
 
 `--save` stores it (verdict `pending`) so `/triage` and the pipeline can track it afterwards.

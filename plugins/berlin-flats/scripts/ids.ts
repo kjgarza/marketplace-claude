@@ -17,6 +17,11 @@ export function canonicalExternalId(portal: string, url: string, hint?: string |
     const m = path.match(/\/expose\/(\d+)/);
     if (m) return m[1];
   }
+  // Immowelt: /expose/<uuid or short id>.
+  if (portal === "immowelt") {
+    const m = path.match(/\/expose\/([^/]+)/);
+    if (m) return m[1].toLowerCase();
+  }
   // Municipal companies: the slug that names the flat in the detail path (the host is fixed per portal).
   if (portal === "degewo" || portal === "wbm" || portal === "gesobau") {
     const marker = portal === "gesobau" ? "detailseite" : "details";

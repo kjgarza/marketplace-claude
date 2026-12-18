@@ -29,6 +29,8 @@ export interface PluginConfig {
   };
   portals: {
     enabled: string[];
+    /** Portals the interactive Chrome hunt sweeps (default: immoscout24, immowelt, inberlinwohnen). */
+    browser?: string[];
   };
   search: SearchCriteria;
   scam_detection?: {
@@ -85,6 +87,8 @@ export interface RawListing {
   rooms?: number | null;
   district?: string | null;
   postcode?: string | null;
+  /** Chrome recipes: card sits under a "more results in neighbouring regions" heading; ingest drops it unless its district is configured. */
+  spillover?: boolean;
   /** True when the source says a WBS is required. */
   wbs?: boolean | null;
   published_at?: string | null;
