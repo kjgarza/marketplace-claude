@@ -88,6 +88,8 @@ export interface RawListing {
   /** True when the source says a WBS is required. */
   wbs?: boolean | null;
   published_at?: string | null;
+  /** Availability as the source words it ("sofort", "01.03.2027"); kept in raw_json, not filtered on. */
+  available_from?: string | null;
   /**
    * HTTP sources: true when the row comes from the detail page, false when only card data was
    * available (it is stored incomplete and completed on a later run). Absent for other sources.

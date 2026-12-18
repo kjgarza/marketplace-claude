@@ -59,8 +59,14 @@ describe("buildSearchUrls", () => {
     expect(() => buildSearchUrls("unknown", prefs)).toThrow("Unknown portal");
   });
 
-  test("builds the inberlinwohnen search URL (fixed — no server-side filter params)", () => {
-    expect(buildSearchUrls("inberlinwohnen", prefs)).toEqual(["https://www.inberlinwohnen.de/wohnungsfinder/"]);
+  test("municipal companies have one fixed search URL (no composed filter or page URLs)", () => {
+    expect(buildSearchUrls("degewo", prefs)).toEqual(["https://www.degewo.de/immosuche"]);
+    expect(buildSearchUrls("gesobau", prefs)).toEqual(["https://www.gesobau.de/mieten/wohnungssuche/"]);
+    expect(buildSearchUrls("wbm", prefs)).toEqual(["https://www.wbm.de/wohnungen-berlin/angebote/"]);
+  });
+
+  test("inberlinwohnen has no HTTP search any more: it moved to the Chrome hunt", () => {
+    expect(() => buildSearchUrls("inberlinwohnen", prefs)).toThrow("Chrome hunt (Part C)");
   });
 });
 
@@ -257,13 +263,23 @@ describe("hunt (Kleinanzeigen, saved pages)", () => {
     useTempDb();
     const cfg = open();
     const calls: string[] = [];
-    await hunt({ portals: ["kleinanzeigen", "inberlinwohnen"], jsonMode: true, cfg, fetchPage: async (u) => {
+    await hunt({ portals: ["kleinanzeigen", "degewo"], jsonMode: true, cfg, fetchPage: async (u) => {
       calls.push(u);
       if (u.includes("kleinanzeigen")) throw new Error("boom");
       return fail(u, "blocked", 403);
     } });
-    expect(calls.some((u) => u.includes("inberlinwohnen"))).toBe(true);
-    expect(runs().map((r) => [r.portal, r.status])).toEqual([["kleinanzeigen", "error"], ["inberlinwohnen", "blocked"]]);
+    expect(calls.some((u) => u.includes("degewo"))).toBe(true);
+    expect(runs().map((r) => [r.portal, r.status])).toEqual([["kleinanzeigen", "error"], ["degewo", "blocked"]]);
+  });
+
+  test("--portal inberlinwohnen reports that it moved to the Chrome hunt, and fetches nothing", async () => {
+    useTempDb();
+    const calls: string[] = [];
+    await hunt({ portals: ["inberlinwohnen"], jsonMode: true, cfg: open(), fetchPage: async (u) => { calls.push(u); return fail(u, "blocked", 403); } });
+    expect(calls).toHaveLength(0);
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ portal: "inberlinwohnen", status: "error" });
+    expect(String(runs()[0].error)).toContain("Chrome hunt (Part C)");
   });
 
   test("a hunt over several districts fetches each search page once and dedupes cards across them", async () => {

@@ -16,7 +16,8 @@ in [docs/2026-11-14-probe-evidence.md](docs/2026-11-14-probe-evidence.md).
 | Scoring, ranking, pipeline tracking, dossier check | Works and is unit-tested (80 tests) |
 | Kleinanzeigen fetching | Returns listings, but size and rooms are never extracted and the same ad would be re-notified every run |
 | ImmoScout24 fetching | Has never returned a listing (0 cards in 5 of 5 recorded runs) |
-| inberlinwohnen (municipal housing) fetching | Enabled, but has never recorded a run; the site now refuses scripted requests |
+| inberlinwohnen (municipal housing) fetching | Disabled over HTTP (the site refuses scripted requests); moves to the Chrome hunt (Part C) |
+| degewo, GESOBAU, WBM (municipal housing) fetching | Part B (v0.10.0): plain HTTP with the same identifying client, listed in the footer of every hunt |
 | Scheduled background hunting | Not installed on this machine. Last recorded hunt: 2026-08-17 |
 | Telegram notifications | Script works; nothing currently triggers it |
 | Applying | Drafts text only. Nothing is ever sent for you |
@@ -137,6 +138,14 @@ directory first. `hunt.ts` fetches Kleinanzeigen with an identifying client
 (`berlin-flats/<version> (personal flat search)`), at least 4 seconds between requests to one
 host and at most 10 detail pages per run; the rest are stored from card data and completed on
 the next run. There is no reader-proxy fallback: a refusal is recorded as `blocked` in `runs`.
+
+The municipal companies degewo, GESOBAU and WBM use the same client and pacing. Each starts at
+one fixed search URL and follows the pagination links the page itself offers (at most 12 pages),
+because their filter and page URLs are signed. Cards give rent (warm), size and rooms; up to 10
+detail pages per run add cold rent, the WBS flag, availability and the description. A flat that
+needs a WBS is stored `filtered` (`wbs_required`) while `profile.wbs = false`, and the Mietspiegel
+price-outlier scam rule is skipped for these portals because municipal rents are low by design.
+`--portal inberlinwohnen` now reports that it moved to the Chrome hunt.
 
 The scheduled job lives outside the plugin, in `automation/jobs/berlin-flats-hunt.sh` at the
 repo root. It runs a hunt and sends new matches to Telegram. It is not installed, and its

@@ -137,7 +137,7 @@ export function ingestListings(
     if (existing) {
       const detailed = r.has_detail === true && !existing.detail_fetched_at;
       if (detailed) {
-        markDetailFetched(portal, external_id, r.description, ts);
+        markDetailFetched(portal, external_id, r.description, ts, { available_from: r.available_from });
         reevaluate(portal, external_id, r, cfg);
       }
       if (filled || detailed) result.updated++;
@@ -164,7 +164,7 @@ export function ingestListings(
       category,
       completeness: incomplete ? "incomplete" : "complete",
       detail_fetched_at: r.has_detail === true ? ts : null,
-      raw_json: JSON.stringify({ description: r.description ?? null, source: source.channel }),
+      raw_json: JSON.stringify({ description: r.description ?? null, source: source.channel, ...(r.available_from ? { available_from: r.available_from } : {}) }),
     }, ts);
     if (id === null) {
       result.duplicates++; // raced with an identical row in the same batch

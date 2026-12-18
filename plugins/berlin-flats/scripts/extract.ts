@@ -1,6 +1,6 @@
 // extract.ts — fill sqm/rooms from ad text, classify junk (swap/wanted/furnished/room), detect WBS.
 
-export type Category = "flat" | "swap" | "wanted" | "furnished_temp" | "room" | "nachvermietung" | "deactivated" | "fixed_term";
+export type Category = "flat" | "swap" | "wanted" | "student" | "furnished_temp" | "room" | "nachvermietung" | "deactivated" | "fixed_term";
 
 function num(s: string): number {
   return parseFloat(s.replace(",", "."));
@@ -27,7 +27,11 @@ export function extractFromText(title?: string | null, description?: string | nu
 // "Heizungsaustausch" (…s|austausch) is not a swap and "unbefristet" is not temporary.
 const CATEGORY_RULES: Array<{ category: Category; pattern: RegExp; titleOnly?: boolean }> = [
   { category: "swap", pattern: /\btausch|tauschwohnung|wohnungstausch|\btauschen\b/i },
-  { category: "wanted", pattern: /\bsuche[nt]?\b|\bgesuch\b/i, titleOnly: true },
+  // "sucht Nachmieter" (degewo: "1 Zimmer sucht Nachmieter!") offers a flat; it is not a wanted ad.
+  { category: "wanted", pattern: /\bsuche[nt]?\b(?!\s+(?:einen\s+|eine\s+)?nachmieter)|\bgesuch\b/i, titleOnly: true },
+  // Student-only housing (GESOBAU "Für Studierende" tag, "Nur für Studierende", Studierendenwohnheim). A plain
+  // "für Studenten" can be an ad's "ideal für Studenten" sales line, so it needs nur/exklusiv/ausschließlich.
+  { category: "student", pattern: /(?:\bnur|\bexklusiv|\bausschlie(?:ß|ss)lich)\s+(?:für|an)\s+(?:studierende|studenten|student\*innen|azubis)|studierendenwohn|studentenwohn|studierendenapartment|studentenapartment|\bstudierendenheim/i },
   { category: "room", pattern: /wg-?zimmer|zimmer in (?:einer |der )?wg|\bwg-?mitbewohner|\bmitbewohner/i },
   // ImmoScout24 cards: "Nachvermietung ab Aug. ... 1.187–1.313 €" is a price range for a flat that is not
   // a live advert yet; "deaktiviert vor 6 T." marks an advert that was taken down.
@@ -67,4 +71,12 @@ export function detectWbs(title?: string | null, description?: string | null): b
   const text = `${title ?? ""} ${description ?? ""}`;
   if (!/\bwbs\b|wohnberechtigungsschein/i.test(text)) return false;
   return !WBS_NEGATED.test(text);
+}
+
+/**
+ * Card tags are a site's own labels. A student tag ("Für Studierende") becomes the text
+ * "Nur für Studierende", which classifyCategory files as `student`. Other tags add nothing.
+ */
+export function studentTagNote(tags: string[]): string | null {
+  return tags.some((t) => /studier|student|azubi/i.test(t)) ? "Nur für Studierende" : null;
 }

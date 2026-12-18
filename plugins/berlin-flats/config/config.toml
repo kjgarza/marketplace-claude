@@ -57,9 +57,10 @@ nice_to_have      = ["Altbau", "Balkon", "Keller"]
 deal_breakers     = ["WG", "Tausch", "Souterrain"]
 
 [portals]
-# Plain HTTP with the identifying client. ImmoScout24 and inberlinwohnen refuse it (401/403, 2026-11-14 probe)
-# and move to the interactive Chrome hunt (Part C); name them with `hunt.ts --portal` to try anyway.
-enabled = ["kleinanzeigen"]
+# Plain HTTP with the identifying client: Kleinanzeigen and the municipal companies degewo, GESOBAU and
+# WBM (probe 2026-12-17). ImmoScout24, Immowelt and inberlinwohnen refuse it (401/403, 2026-11-14 probe)
+# and move to the interactive Chrome hunt (Part C). inberlinwohnen has no HTTP adapter any more.
+enabled = ["kleinanzeigen", "degewo", "gesobau", "wbm"]
 
 [scraping]
 cache_ttl_listing_s = 3600

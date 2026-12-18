@@ -6,7 +6,7 @@ import { getDb, resetDbForTests, setVerdict, insertIfNew, migrateCanonicalIds } 
 import { ingestListings } from "../ingest.ts";
 import { loadConfig } from "../config.ts";
 import { canonicalExternalId } from "../ids.ts";
-import { classifyCategory, detectWbs, extractFromText } from "../extract.ts";
+import { classifyCategory, detectWbs, extractFromText, studentTagNote } from "../extract.ts";
 import { matchDistrict, normalizePostcode } from "../districts.ts";
 import { evaluatePrefs } from "../prefs.ts";
 import { fitScore } from "../fit-score.ts";
@@ -44,7 +44,13 @@ describe("canonicalExternalId", () => {
     expect(canonicalExternalId("kleinanzeigen", "https://www.kleinanzeigen.de/s-anzeige/x/2743889912-203-3331")).toBe("2743889912");
     expect(canonicalExternalId("immoscout24", "https://www.immobilienscout24.de/expose/169077787?x=1")).toBe("169077787");
     expect(canonicalExternalId("inberlinwohnen", "https://www.gewobag.de/a/b", "18588")).toBe("18588");
-    expect(canonicalExternalId("degewo", "https://www.degewo.de/immosuche/details/foo-bar/")).toBe("immosuche-details-foo-bar");
+    expect(canonicalExternalId("degewo", "https://www.degewo.de/immosuche/details/foo-bar/")).toBe("foo-bar");
+  });
+
+  test("municipal companies: the slug of the detail path, same from a card link or a detail URL", () => {
+    expect(canonicalExternalId("wbm", "https://www.wbm.de/wohnungen-berlin/angebote/details/wbs-160-perfekt/")).toBe("wbs-160-perfekt");
+    expect(canonicalExternalId("gesobau", "https://www.gesobau.de/mieten/wohnungssuche/detailseite/Zossener-Strasse-10-03243-00002-1013-370ae914/")).toBe("zossener-strasse-10-03243-00002-1013-370ae914");
+    expect(canonicalExternalId("degewo", "https://www.degewo.de/immosuche/details/foo-bar?x=1#y")).toBe("foo-bar");
   });
 });
 
@@ -230,7 +236,19 @@ describe("extract", () => {
     expect(classifyCategory("Wohnung", "Heizungsaustausch geplant")).toBe("flat");
     expect(classifyCategory("Wohnung", "unbefristeter Mietvertrag, unmöbliert")).toBe("flat");
     expect(classifyCategory("Wohnungstausch Berlin")).toBe("swap");
+    // A tenant looking for a successor offers a flat; only a seeker's ad is "wanted".
+    expect(classifyCategory("1 Zimmer sucht Nachmieter!")).toBe("flat");
+    expect(classifyCategory("2 Zimmer suchen Nachmieter")).toBe("flat");
+    expect(classifyCategory("Suche 3 Zimmer Wohnung")).toBe("wanted");
     expect(classifyCategory("Zwischenmiete 3 Monate")).toBe("furnished_temp");
+  });
+  test("student-only housing is its own category; a sales line is not", () => {
+    expect(classifyCategory("Nur für Studierende: WG-Zimmer auf dem GESOcampus")).toBe("student");
+    expect(classifyCategory("Wohnung", "Wohnungen exklusiv für Studierende und Azubis")).toBe("student");
+    expect(classifyCategory("Apartment im Studierendenwohnheim")).toBe("student");
+    expect(classifyCategory("3 Zimmer Altbau", "Ideal für Studenten oder Paare")).toBe("flat");
+    expect(studentTagNote(["Aufzug", "Für Studierende"])).toBe("Nur für Studierende");
+    expect(studentTagNote(["Balkon", "Mit WBS"])).toBeNull();
   });
   test("fills sqm and rooms on ingest", () => {
     useTempDb();

@@ -1,0 +1,142 @@
+schema_version: 1
+portal: wbm
+display_name: WBM (Berlin municipal housing company)
+base_url: https://www.wbm.de
+last_verified: 2026-12-17
+revisions: 1
+
+legal:
+  robots_allows_listings: true
+  tos_automation: silent
+  preferred_access: [scrape]
+  ban_risk: low
+  notes: "robots.txt allows /wohnungen-berlin/angebote/ and its detail pages (probe 2026-12-17). The site's notice allows the listings for personal flat search only, which this is. Fetched with the identifying client berlin-flats/<version> (personal flat search), at most one request per 4 s."
+
+discovery:
+  rss: null
+  api: null
+  email_alerts:
+    available: false
+    signup_url: null
+    frequency_options: []
+  sitemap: null
+  newest_first_param: null
+  posted_after_filter: false
+  update_frequency: unknown
+  poll_interval_s: 3600
+  poll_interval_confidence: low
+
+rendering:
+  search_page: ssr
+  detail_page: ssr
+  hydration_blob:
+    selector: null
+  jsonld_present: false
+  opengraph_completeness: 0.6
+  ajax_endpoints: []
+
+anti_bot:
+  provider: none
+  cold_request_works: true
+  warm_session_required: false
+  rate_limit_estimate_rpm: 15
+  rate_limit_confidence: low
+  challenges_seen: []
+  user_agent_sensitivity: unknown
+  geo_sensitivity: low
+  notes: "200 with server-rendered HTML to the identifying client (probe 2026-12-17). No bot wall seen. A 401/403/429 or captcha marker is recorded as a blocked run; never retry through another route."
+
+strategy:
+  recommended_order: [readability]
+  tier_confidence:
+    readability: 0.9
+  per_tier_cooldown_s: {}
+
+query_grammar:
+  search_url_template: "https://www.wbm.de/wohnungen-berlin/angebote/"
+  district_encoding: none
+  district_map: {}
+  location_map: {}
+  rent_param: null
+  rent_format: "no server-side filtering used"
+  rooms_param: null
+  rooms_format: "no server-side filtering used"
+  newest_first: null
+  pagination:
+    style: signed_link
+    param: "tx_openimmo_immobilie[page]"
+    max_reachable: 12
+  filters_supported_in_url: []
+  filters_client_side:
+    - all_search_criteria
+
+extraction:
+  search_results:
+    listing_card_selector: ".openimmo-search-list-item"
+    fields:
+      url: "a.immo-button-cta[href*='/angebote/details/']"
+      title: "h2.imageTitle"
+      warm_rent: ".main-property with label 'Warmmiete'"
+      sqm: ".main-property with label 'Größe'"
+      rooms: ".main-property with label 'Zimmer'"
+      district: ".area"
+      postcode: ".address (street, postcode Berlin)"
+  detail:
+    primary_source: dom
+    fields:
+      title:
+        path: "h1.openimmo-detail__title"
+        format: string
+        required: true
+        presence_rate: 1.0
+      cold_rent:
+        path: ".openimmo-detail__rental-costs-list-item 'Nettokaltmiete'"
+        format: eur_de
+        required: true
+        presence_rate: 0.5
+      warm_rent:
+        path: ".openimmo-detail__rental-costs-list-item 'Warmmiete'"
+        format: eur_de
+        required: false
+      sqm:
+        path: ".openimmo-detail__object-list-item 'Größe:'"
+        format: sqm_de
+        required: false
+        presence_rate: 1.0
+      rooms:
+        path: ".openimmo-detail__object-list-item 'Anzahl der Zimmer:'"
+        format: float_de
+        required: false
+        presence_rate: 1.0
+      district:
+        path: ".area on the card"
+        format: string
+        required: false
+        presence_rate: 0.9
+      description:
+        path: ".openimmo-detail__intro-text"
+        format: string
+        required: false
+        presence_rate: 0.5
+      listing_id:
+        path: "URL segment after /details/"
+        format: url_last_segment
+        required: true
+    expected_field_count: 8
+
+quirks:
+  - description: "The card's rent is the Warmmiete; the Nettokaltmiete only appears on the detail page."
+    impact: informational
+    workaround: "Card rows store warm_rent only; the detail page adds cold_rent."
+  - description: "The page contradicts itself: title 'WBS 160/180/220 - …' and text 'ist ein … gültiger WBS notwendig' next to 'WBS erforderlich: Nein'."
+    impact: blocking
+    workaround: "A WBS marker in the title wins over the structured field (resolveWbs)."
+  - description: "The list held one card on 2026-12-17; the pagination mechanism is unobserved (a hidden pagination-page form input exists)."
+    impact: informational
+    workaround: "Follow a signed next-page link if the page offers one; otherwise one page."
+
+scam_signals: []
+
+evidence:
+  directory: scripts/__tests__/fixtures/
+  files: [wbm-search.html, wbm-detail.html]
