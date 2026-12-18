@@ -9,8 +9,13 @@ export interface SearchCriteria {
   max_warm_rent_eur: number;
   max_cold_rent_eur?: number;
   min_rooms: number;
+  /** Optional ceiling; omit it to accept any room count. */
   max_rooms?: number;
   min_sqm: number;
+  /** Near-miss band: fraction over the rent caps still shown as a near miss (default 0.15). */
+  near_miss_rent_pct?: number;
+  /** Near-miss band: fraction under min_sqm still shown as a near miss (default 0.10). */
+  near_miss_size_pct?: number;
   keywords_required?: string[];
   /** Preferences, not filters: awarded as fit-score bonus. */
   nice_to_have?: string[];
@@ -53,6 +58,8 @@ export interface Listing {
   first_seen_at?: string | null;
   last_seen_at?: string | null;
   posted_at?: string | null;
+  /** Search card only: a paid placement (TOP/priority/highlight); never stored. */
+  promoted?: boolean;
   fetched_at?: string | null;
   scam_score?: number | null;
   verdict?: string;
@@ -148,4 +155,14 @@ export interface RunRecord {
   status?: string | null;
   http_status?: number | null;
   duration_ms?: number | null;
+  /** Per-URL funnel of this run (stored in run_urls). */
+  urls?: RunUrlRecord[];
+}
+
+export interface RunUrlRecord {
+  url: string;
+  page: number;
+  cards: number;
+  new: number;
+  already_seen: number;
 }

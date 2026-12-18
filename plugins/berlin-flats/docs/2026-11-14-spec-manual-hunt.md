@@ -17,30 +17,36 @@ Scheduling, launchd, Telegram, e-mail alert ingestion, message drafting on arriv
 `/apply` flow, cross-portal fingerprint dedup, and calibration. Nothing in this spec sends a
 message, fills a form, or creates an account.
 
-## Search criteria (from the user, 2026-11-14)
+## Search criteria (configurable, `[search]` in `config/config.toml`)
 
-| Setting | Value | Kind |
+The spec was written against one user's criteria; they are not part of the design. The hunt reads
+these fields, and every value comes from the user's config.
+
+| Setting | Config field | Kind |
 |---|---|---|
-| Districts | Schöneberg, Prenzlauer Berg, Kreuzberg | Hard filter |
-| Size | at least 100 m² | Hard filter when the size is known |
-| Rent ceiling | €2,000 | Hard filter; assumed to mean warm rent |
-| Altbau, balcony | nice to have | Fit bonus only |
+| Districts | `districts` | Hard filter |
+| Postcodes | `postcodes` | Hard filter when set; then districts only reject postcode-less listings |
+| Size | `min_sqm` | Hard filter when the size is known |
+| Rent ceiling | `max_warm_rent_eur`, `max_cold_rent_eur` | Hard filter on whichever rent the listing states |
+| Rooms | `min_rooms`, optional `max_rooms` | Hard filter when the room count is known |
+| Preferences (e.g. period building, balcony) | `nice_to_have` | Fit bonus only |
 
-Already applied to `config/config.toml` in this branch. Still unknown, with the default used
-until the user says otherwise:
+Open questions when the spec was written, with the default used until the user says otherwise:
 
 | Question | Default |
 |---|---|
-| Is €2,000 warm or cold? | Warm |
-| Rooms | 2 to 4 (unchanged) |
+| Does the rent ceiling mean warm or cold? | Warm |
+| Rooms | The configured minimum, no maximum |
 | Furnished or temporary lets | Excluded |
-| Move-in window in 2027 | Not used by this spec |
-| Is Friedenau part of "Schöneberg"? | Yes; see district aliases below |
+| Move-in window | Not used by this spec |
+| Are neighbouring Ortsteile part of a configured district? | Yes; see district aliases below |
 
-Expectation to set: 100 m² under €2,000 warm in these three districts is rare. The one listing
-assessed today (Friedenau, 117 m²) costs €2,450 warm. The hunt must therefore also show
-**near misses** (up to 15% over the rent cap or 15% under the size) in a separate group, so an
-empty result is distinguishable from a broken hunt.
+Expectation to set: a flat at the configured minimum size under the configured rent ceiling is
+often rare in the chosen districts. The one listing assessed during the probe was a large flat in
+a neighbouring Ortsteil that cost well above the ceiling. The hunt must therefore also show
+**near misses** (within `near_miss_rent_pct` over the rent cap or `near_miss_size_pct` under the
+minimum size; defaults 15% and 10%) in a separate group, so an empty result is distinguishable
+from a broken hunt.
 
 ## Shared foundation (built once, used by all three parts)
 
@@ -108,8 +114,8 @@ Steps inside, in order:
 ### F3. District aliases
 
 `scripts/districts.ts` maps Ortsteil and postcode to the configured district names, so the
-filter stops depending on substring luck: Schöneberg ⊇ {Friedenau, 10777–10829, 12157–12161};
-Prenzlauer Berg ⊇ {10405–10439}; Kreuzberg ⊇ {10961–10999}. A listing whose district is only
+filter stops depending on substring luck: each configured district name maps to its Ortsteile and postcode ranges (for example, a district
+maps to the Ortsteile and 5-digit postcode ranges that belong to it). A listing whose district is only
 "Berlin" is kept and flagged `incomplete`, not rejected (fixes M6).
 
 ### F4. Preferences as bonus

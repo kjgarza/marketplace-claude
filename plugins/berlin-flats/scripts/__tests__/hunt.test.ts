@@ -3,8 +3,9 @@ import { afterEach } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildSearchUrls, computeFieldPresence, hunt, scoreAgainstPrefs } from "../hunt.ts";
-import { getDb, resetDbForTests } from "../db.ts";
+import { buildSearchUrls, computeFieldPresence, hunt, KA_MAX_PAGES, pageUrl, scoreAgainstPrefs, shouldFetchNextPage } from "../hunt.ts";
+import { getDb, getRunUrls, resetDbForTests } from "../db.ts";
+import { parseGermanDate, parseSearchResults } from "../parse-listing.ts";
 import { loadConfig } from "../config.ts";
 import type { ScrapeResult } from "../types.ts";
 
@@ -141,6 +142,7 @@ function fakeSite(calls: string[], overrides: Record<string, ScrapeResult> = {})
   return async (url: string): Promise<ScrapeResult> => {
     calls.push(url);
     if (overrides[url]) return overrides[url];
+    if (url.includes("/seite:")) return ok(url, "<html><body></body></html>");
     if (url.includes("/s-wohnung-mieten/")) return ok(url, SEARCH);
     if (url.includes("3589280874")) return ok(url, DETAIL2);
     return ok(url, DETAIL1);
@@ -269,7 +271,7 @@ describe("hunt (Kleinanzeigen, saved pages)", () => {
     const cfg = { ...open(), search: { ...open().search, districts: ["Schöneberg", "Kreuzberg", "Charlottenburg"] } };
     const calls: string[] = [];
     await hunt({ portals: ["kleinanzeigen"], jsonMode: true, cfg, fetchPage: fakeSite(calls) });
-    const searches = calls.filter((u) => u.includes("/s-wohnung-mieten/"));
+    const searches = calls.filter((u) => u.includes("/s-wohnung-mieten/") && !u.includes("/seite:"));
     expect(searches).toHaveLength(3);
     expect(new Set(searches).size).toBe(3);
     const ids = rows().map((r) => r.external_id);
@@ -282,6 +284,144 @@ describe("hunt (Kleinanzeigen, saved pages)", () => {
     const flats = rows().filter((r) => r.category === "flat");
     expect(flats.length).toBeGreaterThan(0);
     expect(flats.filter((r) => r.sqm != null && r.rooms != null).length / flats.length).toBeGreaterThanOrEqual(0.85);
+  });
+});
+
+describe("Kleinanzeigen paging", () => {
+  test("pageUrl puts /seite:N/ before the category segment and leaves page 1 alone", () => {
+    const u = "https://www.kleinanzeigen.de/s-wohnung-mieten/pankow/c203l3464";
+    expect(pageUrl(u, 1)).toBe(u);
+    expect(pageUrl(u, 2)).toBe("https://www.kleinanzeigen.de/s-wohnung-mieten/pankow/seite:2/c203l3464");
+    expect(pageUrl(u, 2)).not.toMatch(/preis:|sortierung:|zimmer|qm|\?/);
+  });
+
+  test("the stop condition: continue while every card is unseen, stop at the first seen id, at an empty page, and at the cap", () => {
+    const cards = [{ external_id: "1" }, { external_id: "2" }];
+    const seen = (ids: string[]) => (_p: string, id?: string) => ids.includes(id ?? "");
+    expect(shouldFetchNextPage("kleinanzeigen", cards, 1, seen([]))).toBe(true);
+    expect(shouldFetchNextPage("kleinanzeigen", cards, 1, seen(["2"]))).toBe(false);
+    expect(shouldFetchNextPage("kleinanzeigen", [], 1, seen([]))).toBe(false);
+    expect(shouldFetchNextPage("kleinanzeigen", cards, KA_MAX_PAGES - 1, seen([]))).toBe(true);
+    expect(shouldFetchNextPage("kleinanzeigen", cards, KA_MAX_PAGES, seen([]))).toBe(false);
+  });
+
+  test("promoted seen cards are ignored; a regular seen card or an old posted_at stops paging", () => {
+    const seen = (ids: string[]) => (_p: string, id?: string) => ids.includes(id ?? "");
+    const since = new Date("2026-12-17T10:00:00Z");
+    const promotedSeen = [{ external_id: "p1", promoted: true }, { external_id: "p2", promoted: true }];
+    const fresh = [{ external_id: "n1", posted_at: "2026-12-17T20:08:00+01:00" }, { external_id: "n2", posted_at: "2026-12-18" }];
+    // page 1: only promoted seen cards plus unseen regular cards keeps paging
+    expect(shouldFetchNextPage("kleinanzeigen", [...promotedSeen, ...fresh], 1, seen(["p1", "p2"]), KA_MAX_PAGES, since)).toBe(true);
+    // a regular seen card stops
+    expect(shouldFetchNextPage("kleinanzeigen", [...promotedSeen, ...fresh], 1, seen(["p1", "p2", "n2"]), KA_MAX_PAGES, since)).toBe(false);
+    // a regular unseen card older than the last run stops
+    const old = [...fresh, { external_id: "o1", posted_at: "2026-12-15T09:00:00+01:00" }];
+    expect(shouldFetchNextPage("kleinanzeigen", old, 1, seen([]), KA_MAX_PAGES, since)).toBe(false);
+    // a promoted card with an old date does not stop; no previous run means no date rule
+    expect(shouldFetchNextPage("kleinanzeigen", [{ external_id: "p3", promoted: true, posted_at: "2026-11-01" }, ...fresh], 1, seen([]), KA_MAX_PAGES, since)).toBe(true);
+    expect(shouldFetchNextPage("kleinanzeigen", old, 1, seen([]), KA_MAX_PAGES, null)).toBe(true);
+    // the cap still applies
+    expect(shouldFetchNextPage("kleinanzeigen", fresh, KA_MAX_PAGES, seen([]), KA_MAX_PAGES, since)).toBe(false);
+  });
+
+  // Distinct ad ids per page so nothing is deduped away; a card page is built from the saved fixture ids.
+  const cardPage = (ids: number[]) => "<html><body>" + ids.map((id) =>
+    `<article data-adid="${id}"><a href="/s-anzeige/wohnung-${id}/${id}-203-3443"></a><h3><a href="/s-anzeige/wohnung-${id}/${id}-203-3443">Wohnung ${id}</a></h3><span>10827 Schöneberg</span></article>`).join("") + "</body></html>";
+
+  function pagedSite(calls: string[], pages: Record<number, number[]>) {
+    return async (url: string): Promise<ScrapeResult> => {
+      calls.push(url);
+      if (url.includes("/s-anzeige/")) return ok(url, DETAIL1);
+      const n = Number(url.match(/seite:(\d+)/)?.[1] ?? 1);
+      return ok(url, cardPage(pages[n] ?? []));
+    };
+  }
+  const oneDistrict = () => ({ ...open(), search: { ...open().search, districts: ["Schöneberg"] } });
+
+  test("a fresh database pages to the cap, never past it", async () => {
+    useTempDb();
+    const calls: string[] = [];
+    const pages = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, [100 + i * 2, 101 + i * 2]]));
+    await hunt({ portals: ["kleinanzeigen"], jsonMode: true, cfg: oneDistrict(), fetchPage: pagedSite(calls, pages) });
+    const searches = calls.filter((u) => u.includes("/s-wohnung-mieten/"));
+    expect(searches).toHaveLength(KA_MAX_PAGES);
+    expect(searches[KA_MAX_PAGES - 1]).toContain(`/seite:${KA_MAX_PAGES}/`);
+    const urls = getRunUrls(runs()[0].id as number);
+    expect(urls.map((u) => [u.page, u.cards, u.new, u.already_seen])).toEqual([[1, 2, 2, 0], [2, 2, 2, 0], [3, 2, 2, 0], [4, 2, 2, 0], [5, 2, 2, 0]]);
+  });
+
+  test("a second run stops at the first page containing an already-seen ad", async () => {
+    useTempDb();
+    const cfg = oneDistrict();
+    const pages = { 1: [100, 101], 2: [102, 103], 3: [104, 105], 4: [106, 107], 5: [108, 109] };
+    await hunt({ portals: ["kleinanzeigen"], jsonMode: true, cfg, fetchPage: pagedSite([], pages) });
+    // New ad 99 on top, then page 2 is page 1 shifted down by one: it contains seen ids.
+    const calls: string[] = [];
+    await hunt({ portals: ["kleinanzeigen"], jsonMode: true, cfg, fetchPage: pagedSite(calls, { 1: [99, 100], 2: [101, 102] }) });
+    const searches = calls.filter((u) => u.includes("/s-wohnung-mieten/"));
+    expect(searches).toHaveLength(1); // page 1 already holds seen id 100
+    const urls = getRunUrls(runs()[1].id as number);
+    expect(urls).toEqual([{ url: searches[0], page: 1, cards: 2, new: 1, already_seen: 1 }]);
+  });
+});
+
+describe("funnel logging", () => {
+  test("a large page with zero parsed cards is parse_error, not empty", async () => {
+    useTempDb();
+    const big = "<html><body>" + "<div>markup changed</div>".repeat(10_000) + "</body></html>";
+    expect(big.length).toBeGreaterThan(200_000);
+    const res = await hunt({ portals: ["kleinanzeigen"], jsonMode: true, cfg: open(), fetchPage: async (u) => ok(u, big) });
+    expect(res).toHaveLength(0);
+    expect(runs()[0]).toMatchObject({ status: "parse_error", cards_found: 0, http_ok: 1 });
+    expect(String(runs()[0].error)).toContain("0 cards");
+  });
+
+  test("the run footer counts reject reasons", async () => {
+    useTempDb();
+    const lines: string[] = [];
+    const orig = console.log;
+    console.log = (m?: unknown) => { lines.push(String(m)); };
+    try { await hunt({ portals: ["kleinanzeigen"], jsonMode: false, cfg: open(), fetchPage: fakeSite([]) }); } finally { console.log = orig; }
+    expect(lines.find((l) => l.startsWith("[hunt] kleinanzeigen ok"))).toMatch(/\d+ filtered \(\d+ furnished_temp/);
+  });
+});
+
+describe("promoted cards on search pages", () => {
+  const ad = (id: number, extra: Record<string, unknown>) => [0, { organicAdPreview: [0, { id: [0, id], sortingDate: [0, "Heute, 10:00"], ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, Array.isArray(v) ? [1, v.map((x) => [0, x])] : [0, v]])) }] }];
+  const html = "<html><body><astro-island props='" + JSON.stringify({ resultAds: [1, [
+    ad(1, { topAd: true, appliedFeatures: ["TOP_AD", "PRIORITY_AD"] }),
+    ad(2, { topAd: false, appliedFeatures: ["PRIORITY_AD"] }),
+    ad(3, { topAd: false, highlight: true, appliedFeatures: [] }),
+    ad(4, { topAd: false, highlight: false, appliedFeatures: [] }),
+  ]] }) + "'></astro-island>" + [1, 2, 3, 4].map((id) =>
+    `<article><a href="/s-anzeige/w-${id}/${id}-203-3443"></a><h3><a href="/s-anzeige/w-${id}/${id}-203-3443">W ${id}</a></h3></article>`).join("") + "</body></html>";
+
+  test("topAd, highlight and TOP_AD/PRIORITY_AD features mark a card promoted; plain cards are not", () => {
+    const cards = parseSearchResults(html, "kleinanzeigen", new Date("2026-12-17T21:00:00Z"));
+    expect(cards.map((c) => c.promoted)).toEqual([true, true, true, false]);
+  });
+});
+
+describe("posted_at on search cards", () => {
+  const props = (ads: Array<[number, string]>) => JSON.stringify({ resultAds: [1, ads.map(([id, d]) => [0, { organicAdPreview: [0, { id: [0, id], sortingDate: [0, d] }] }])] });
+  const page = (ads: Array<[number, string]>) => `<html><body><astro-island props='${props(ads).replace(/'/g, "&#39;")}'></astro-island>` + ads.map(([id]) =>
+    `<article><a href="/s-anzeige/w-${id}/${id}-203-3443"></a><h3><a href="/s-anzeige/w-${id}/${id}-203-3443">W ${id}</a></h3><p>ab dem 01.01.2027 frei</p></article>`).join("") + "</body></html>";
+  const now = new Date("2026-12-17T21:00:00Z");
+
+  test("Heute, Gestern and an absolute date become posted_at from the hydration data", () => {
+    const cards = parseSearchResults(page([[1, "Heute, 20:08"], [2, "Gestern, 20:08"], [3, "15.12.2026"]]), "kleinanzeigen", now);
+    expect(cards.map((c) => c.posted_at)).toEqual(["2026-12-17T20:08:00+01:00", "2026-12-16T20:08:00+01:00", "2026-12-15"]);
+  });
+
+  test("a date inside the ad description does not become posted_at", () => {
+    const html = page([[1, "Heute, 20:08"]]);
+    expect(parseSearchResults(html, "kleinanzeigen", now)[0].posted_at).toBe("2026-12-17T20:08:00+01:00");
+  });
+
+  test("the parser still reads the plain-text forms", () => {
+    expect(parseGermanDate("Heute, 20:08", now)).toBe("2026-12-17T20:08:00+01:00");
+    expect(parseGermanDate("Gestern, 20:08", now)).toBe("2026-12-16T20:08:00+01:00");
+    expect(parseGermanDate("15.12.2026", now)).toBe("2026-12-15");
   });
 });
 
