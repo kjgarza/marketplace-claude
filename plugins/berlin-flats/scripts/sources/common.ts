@@ -70,6 +70,13 @@ export interface HttpSourceSpec {
   areaCount?(html: string): number | null;
   /** Zero cards from a page of at least this many bytes is a `parse_error`, not `empty`. Absent: never. */
   parseErrorMinHtml?: number;
+  /**
+   * A link on the first page to the same search in a stable order, followed before paging. degewo's
+   * default order (rooms) has ties and its pages overlap: 84 of 104 flats seen on 2026-12-18.
+   */
+  stableOrderUrl?(html: string, currentUrl: string): string | null;
+  /** The result count the site states on its first page, to report a search that saw fewer. */
+  statedTotal?(html: string): number | null;
 }
 
 // ---- parsing helpers shared by the municipal parsers ----
@@ -187,8 +194,12 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
   let searchPages = 0;
   let searchNote: string | null = null;
   let walled = false;
+  let statedTotal: number | null = null;
   for (const currentStart of spec.searchUrls(cfg)) {
     let url: string | null = currentStart;
+    // The search's first page, or the stable-order link it was restarted from.
+    let pageStart: string = currentStart;
+    let reordered = false;
     for (let page = 1; url && page <= maxPages; page++) {
       if (visited.has(url)) break;
       visited.add(url);
@@ -199,7 +210,7 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
       if (res.state !== "ok" || !res.html) {
         searchError = res.error ?? res.state;
         urlRuns.push({ url, page, cards: 0, new: 0, already_seen: 0 });
-        if (page > 1) searchNote = `search stopped after ${searchPages} pages: ${searchError}`;
+        if (searchPages > 0) searchNote = `search stopped after ${searchPages} pages: ${searchError}`;
         if (res.state === "blocked") walled = true;
         break;
       }
@@ -225,13 +236,21 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
       if (areaCount !== null || spill > 0) {
         log(`[hunt] page: ${pageCards.length} cards, in-area count ${areaCount ?? "?"}, spillover ${spill} (${spillDropped} dropped)`);
       }
-      const startUrl: string = currentStart;
+      if (page === 1 && statedTotal === null && spec.statedTotal) statedTotal = spec.statedTotal(res.html);
+      // Restart once from the stable-order link; its cards dedupe against this page's.
+      const stable: string | null = page === 1 && !reordered && spec.stableOrderUrl ? spec.stableOrderUrl(res.html, url) : null;
+      if (stable && !visited.has(stable)) { reordered = true; url = stable; pageStart = stable; page = 0; continue; }
+      const startUrl: string = pageStart;
       url = spec.nextPageUrl ? spec.nextPageUrl(res.html, url, page, { startUrl, cards: pageCards, since }) : null;
       if (url && page === maxPages) searchNote = `search capped at ${maxPages} pages`;
     }
     if (walled) break;
   }
   const cards = [...byId.values()];
+  if (!walled && statedTotal !== null && cards.length < statedTotal) {
+    const shortfall = `saw ${cards.length} of ${statedTotal} listings the site reports`;
+    searchNote = searchNote ? `${searchNote}; ${shortfall}` : shortfall;
+  }
 
   const base: SourceResult = {
     raw: [], status: "empty", http_status: lastStatus, ms: 0, cards: cards.length, html_length: htmlLength,

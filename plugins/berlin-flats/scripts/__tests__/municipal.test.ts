@@ -217,8 +217,20 @@ describe("hunt (municipal sources, saved pages)", () => {
     expect(searches.length).toBeGreaterThan(1);
     expect(searches.length).toBeLessThanOrEqual(MAX_SEARCH_PAGES);
     const $ = cheerio.load(SEARCH.degewo);
-    const offered = new Set($("a[href]").map((_, a) => new URL($(a).attr("href") ?? "", degewo.SEARCH_URL).toString().split("#")[0]).get());
+    const links = [...$("a[href]").map((_, a) => $(a).attr("href") ?? "").get(), ...$("option[value]").map((_, o) => $(o).attr("value") ?? "").get()];
+    const offered = new Set(links.map((h) => new URL(h, degewo.SEARCH_URL).toString().split("#")[0]));
     for (const u of searches.slice(1)) expect(offered.has(u)).toBe(true);
+    // The second request restarts the search in the page's own warm-rent order.
+    expect(searches[1]).toBe(degewo.warmRentSortUrl(SEARCH.degewo, degewo.SEARCH_URL) ?? "missing sort link");
+    expect(searches[1]).toContain("immobilie_preise_warmmiete");
+  });
+
+  test("a search that sees fewer listings than the site states says so in the footer", async () => {
+    useTempDb();
+    // The fixture says "104 Ergebnisse"; every fake page repeats the same 10 cards.
+    const { footers } = await huntWithFooters(["degewo"], fakeSites([]));
+    expect(degewo.statedTotal(SEARCH.degewo)).toBe(104);
+    expect(footers.find((f) => f.includes("degewo ok 10 cards"))).toContain("saw 10 of 104 listings the site reports");
   });
 
   test("a second hunt over the same pages yields 0 new", async () => {
@@ -323,5 +335,15 @@ describe("student-only housing", () => {
     const students = cards.filter((c) => classifyCategory(c.title, c.description) === "student");
     expect(students.length).toBeGreaterThan(0);
     for (const c of cards.filter((c) => !students.includes(c))) expect(c.description ?? null).toBeNull();
+  });
+});
+
+describe("senior-only housing", () => {
+  test("the saved degewo and GESOBAU pages' age-restricted listings are classified senior, and nothing else is", () => {
+    const senior = (cards: Array<{ title?: string | null; description?: string | null }>) =>
+      cards.filter((c) => classifyCategory(c.title, c.description) === "senior").map((c) => c.title);
+    expect(senior(degewo.parseCards(SEARCH.degewo))).toHaveLength(3);
+    expect(senior(gesobau.parseCards(SEARCH.gesobau))).toEqual(["Zurücklehnen & genießen für Menschen ab 65 Jahren"]);
+    expect(senior(wbm.parseCards(SEARCH.wbm))).toHaveLength(0);
   });
 });

@@ -101,7 +101,30 @@ const spec: HttpSourceSpec = {
   parseDetail: (html, url) => parseDetail(html, url),
   nextPageUrl: (html, current, page) => findNextPageLink(cheerio.load(html), current, page),
   maxSearchPages: MAX_SEARCH_PAGES,
+  stableOrderUrl: (html, current) => warmRentSortUrl(html, current),
+  statedTotal: (html) => statedTotal(html),
 };
+
+/**
+ * The page's own "Warmmiete" sort option (a signed URL, never composed). Warm rents are nearly
+ * unique, so pages do not overlap: 104 of 104 flats in 11 pages on 2026-12-18, against 84 of 104
+ * in the default rooms order.
+ */
+export function warmRentSortUrl(html: string, currentUrl: string): string | null {
+  const $ = cheerio.load(html);
+  const value = $("option[value]").map((_, o) => $(o).attr("value") ?? "").get()
+    .find((v) => /sortBy(?:%5D|\])=immobilie_preise_warmmiete/.test(v));
+  if (!value) return null;
+  const u = new URL(value, currentUrl);
+  u.hash = "";
+  return u.toString();
+}
+
+/** "104 Ergebnisse" on the search page. */
+export function statedTotal(html: string): number | null {
+  const m = html.match(/(\d+)\s+Ergebnis(?:se)?\b/);
+  return m ? Number(m[1]) : null;
+}
 
 export function fetchListings(cfg: PluginConfig, deps: SourceDeps): Promise<SourceResult> {
   return collectListings(spec, cfg, deps);
