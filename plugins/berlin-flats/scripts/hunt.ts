@@ -8,7 +8,7 @@ import type { Listing, PluginConfig, ScrapeResult, SearchCriteria } from "./type
 import { ingestListings } from './ingest.ts';
 import { evaluatePrefs } from './prefs.ts';
 import { fitScore } from './fit-score.ts';
-import { footerLine, groupListings } from './report.ts';
+import { footerLine, groupListings, renderGroups } from './report.ts';
 import { BROWSER_ONLY, SOURCES } from './sources/index.ts';
 import { MAX_DETAIL_FETCHES, PARSE_ERROR_MIN_HTML } from './sources/common.ts';
 import { KA_MAX_PAGES, pageUrl, searchUrls as kleinanzeigenUrls, shouldFetchNextPage } from './sources/http-kleinanzeigen.ts';
@@ -138,16 +138,7 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
   if (jsonMode) {
     process.stdout.write(JSON.stringify({ new: allNew, groups, counts, footers, errors }, null, 2) + '\n');
   } else {
-    const show = (title: string, rows: Listing[]) => {
-      console.log(`\n== ${title} (${rows.length}) ==`);
-      for (const l of rows.sort((a, b) => fitScore(b, cfg).score - fitScore(a, cfg).score)) {
-        const rent = l.warm_rent ? `warm €${l.warm_rent}` : l.cold_rent ? `cold €${l.cold_rent}` : 'rent ?';
-        console.log(`  [${fitScore(l, cfg).score}] ${l.title} | ${rent} | ${l.sqm ?? '?'} m² | ${l.rooms ?? '?'} rooms | ${l.district ?? '?'} ${l.postcode ?? ''} | ${l.portal}${l.reject_reason ? ` | ${l.reject_reason}` : ''}\n      ${l.url}`);
-      }
-    };
-    show('Matches', groups.matches);
-    show('Near misses', groups.near_misses);
-    show('Incomplete', groups.incomplete);
+    console.log(renderGroups(groups, cfg));
     console.log('');
     for (const f of footers) console.log(`[hunt] ${f}`);
   }

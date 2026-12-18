@@ -16,7 +16,7 @@ in [docs/2026-11-14-probe-evidence.md](docs/2026-11-14-probe-evidence.md).
 | Scoring, ranking, pipeline tracking, dossier check | Works and is unit-tested (80 tests) |
 | Kleinanzeigen fetching | Returns listings, but size and rooms are never extracted and the same ad would be re-notified every run |
 | ImmoScout24 fetching | Has never returned a listing (0 cards in 5 of 5 recorded runs) |
-| inberlinwohnen (municipal housing) fetching | Disabled over HTTP (the site refuses scripted requests); moves to the Chrome hunt (Part C) |
+| ImmoScout24, Immowelt, inberlinwohnen fetching | Part C (v0.11.0): `/berlin-flats:hunt-browser` reads them in your own Chrome with fixed recipes; plain HTTP is refused |
 | degewo, GESOBAU, WBM (municipal housing) fetching | Part B (v0.10.0): plain HTTP with the same identifying client, listed in the footer of every hunt |
 | Scheduled background hunting | Not installed on this machine. Last recorded hunt: 2026-08-17 |
 | Telegram notifications | Script works; nothing currently triggers it |
@@ -59,6 +59,7 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 |---|---|---|
 | `/berlin-flats:init` | Writes your search preferences into `config/config.toml` | Yes |
 | `/berlin-flats:hunt` | Runs one hunt across the enabled portals and shows new matches | No (pure Bun) |
+| `/berlin-flats:hunt-browser [portal ...] [--details]` | Sweeps ImmoScout24, Immowelt and inberlinwohnen in your Chrome (you present, one tab, read-only recipes) and ingests the cards | No (Chrome tools, no LLM judgement) |
 | `/berlin-flats:watch` | Explains continuous monitoring and runs one ad-hoc hunt | No |
 | `/berlin-flats:triage` | Walks you through pending listings: accept, reject, snooze or contact | Yes (`scam-judge`) |
 | `/berlin-flats:assess <id or url>` | Full report on one flat: fit, scam, Mietspiegel delta, qualitative checks | Yes |
@@ -86,7 +87,7 @@ market), `scam-patterns`, `flat-assessment`, `application-dossier`, `message-ton
 - `[profile]`: your name, move-in window, contract type, Schufa and WBS status, employer. Used
   for message drafts and the application dossier, never for filtering.
 - `[search]`: the criteria below.
-- `[portals]`: which portals are enabled.
+- `[portals]`: `enabled` lists the portals fetched over plain HTTP; the optional `browser` list narrows the portals `/berlin-flats:hunt-browser` sweeps (default: ImmoScout24, Immowelt, inberlinwohnen).
 - `[scam_detection]`, `[contact]`, `[notifications]`: thresholds, message language and tone.
 
 `[search]` fields (all values are yours to set; the file in the repo is one person's example):
@@ -146,6 +147,25 @@ detail pages per run add cold rent, the WBS flag, availability and the descripti
 needs a WBS is stored `filtered` (`wbs_required`) while `profile.wbs = false`, and the Mietspiegel
 price-outlier scam rule is skipped for these portals because municipal rents are low by design.
 `--portal inberlinwohnen` now reports that it moved to the Chrome hunt.
+
+### Chrome hunt (`/berlin-flats:hunt-browser`)
+
+For the portals that refuse a plain client. Run it while you are at the computer, with the
+Claude in Chrome extension allowed on `immobilienscout24.de`, `immowelt.de` and
+`inberlinwohnen.de`. It opens one tab of its own, visits one search page per portal and district
+(at least 5 seconds apart, URLs built by `scripts/browser-plan.ts` from your `[search]` settings),
+and runs a fixed recipe from `scripts/browser-recipes/<portal>.js` that only reads the page. Rows
+go through the same `scripts/ingest.ts` as every other source, so the same filters, near-miss band
+and de-duplication apply; a second run yields 0 new. It never logs in, clicks or types, and stops a
+portal that shows a bot check, CAPTCHA or login wall (the footer says so). The Chrome tools
+`computer`, `form_input` and `file_upload` are not allowed in the command.
+
+- Immowelt pages use its `/classified-search` URL with the configured rent cap, minimum size and
+  rooms (rent and size widened by the near-miss bands), newest first. Ingest applies the exact limits.
+- inberlinwohnen has no district filter in its URL: one city-wide page, newest first. `?page=2`
+  works, but the hunt reads page 1 only.
+- `--details` opens up to 5 of the highest ranked `incomplete` listings to read size and rooms
+  from the detail page.
 
 The scheduled job lives outside the plugin, in `automation/jobs/berlin-flats-hunt.sh` at the
 repo root. It runs a hunt and sends new matches to Telegram. It is not installed, and its
