@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import type { IngestResult, Listing, PluginConfig, RawListing } from "./types.ts";
 import { canonicalExternalId } from "./ids.ts";
 import { categoryOptions, classifyCategory, detectWbs, extractFromText } from "./extract.ts";
-import { cleanDistrict, extractAddressPostcode, extractPostcode, matchDistrict, normalizePostcode } from "./districts.ts";
+import { cleanCardLocation, cleanDistrict, extractAddressPostcode, extractPostcode, matchDistrict, normalizePostcode } from "./districts.ts";
 import { evaluatePrefs } from "./prefs.ts";
 import { scamScore } from "./scam-score.ts";
 import { getDb, insertIfNew, markDetailFetched, mergeNonNull, recordRun } from "./db.ts";
@@ -111,7 +111,11 @@ export function ingestListings(
   const ts = now.toISOString();
   const result: IngestResult = { new: [], updated: 0, duplicates: 0, rejected: [] };
 
-  for (const r of raw) {
+  for (const raw0 of raw) {
+    // Chrome recipes read the district off card text, which also holds street, floor and energy class.
+    const r = source.channel === "chrome" && raw0 && typeof raw0.district === "string"
+      ? { ...raw0, district: cleanCardLocation(raw0.district) }
+      : raw0;
     const portal = r?.portal || source.portal;
     const invalid = validate(r, portal);
     if (!invalid && r.spillover && matchDistrict(cfg.search.districts, r) !== "match") {

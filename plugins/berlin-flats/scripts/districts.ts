@@ -58,6 +58,21 @@ export function cleanDistrict(raw: string | null | undefined): string | null {
   return s;
 }
 
+/**
+ * The location text a Chrome recipe reads off a search card (the text before ", Berlin") carries
+ * more than the district: a street ("Hauptstr. 158, Schöneberg"), the floor ("Geschoss EG/1",
+ * "3. Geschoss", "5 Geschosse"), availability ("frei ab sofort") and an energy class ("C", "A+").
+ * Returns the district alone. Only for card text: HTTP sources give a clean district field.
+ */
+export function cleanCardLocation(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let s = raw.split(",").pop()!.trim();
+  // Greedy prefix: strips through the last floor or availability token on the card.
+  s = s.replace(/^.*(?:Geschoss\s*(?:EG|UG|DG|-?\d+)\s*\/\s*\d+|\d+\.\s*Geschoss|\d+\s*Geschosse|frei ab (?:sofort|\d{1,2}\.\d{1,2}\.\d{2,4}))\s*/i, "");
+  s = s.replace(/^(?:[A-H]\+{0,3}|EG)\s+/, "");
+  return s.trim() || null;
+}
+
 function inRange(pc: number, def: DistrictDef): boolean {
   return def.ranges.some(([a, b]) => pc >= a && pc <= b);
 }

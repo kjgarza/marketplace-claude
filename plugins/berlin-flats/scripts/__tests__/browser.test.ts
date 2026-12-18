@@ -7,6 +7,7 @@ import { ingestDetailText, ingestListings } from "../ingest.ts";
 import { loadConfig } from "../config.ts";
 import { canonicalExternalId } from "../ids.ts";
 import { BROWSER_PORTALS, buildPlan, recipePath } from "../browser-plan.ts";
+import { cleanCardLocation } from "../districts.ts";
 import type { PluginConfig, RawListing } from "../types.ts";
 
 const SCRIPTS = join(import.meta.dir, "..");
@@ -194,5 +195,35 @@ describe("detail enrichment from page text", () => {
   test("an unknown id returns null", () => {
     useTempDb();
     expect(ingestDetailText(9999, "x", cfg)).toBeNull();
+  });
+});
+
+describe("card location text (strings from the live Chrome acceptance run, 2026-12-18)", () => {
+  test("cleanCardLocation keeps only the district", () => {
+    const cases: Array<[string, string]> = [
+      ["G Hauptstr. 158, Schöneberg", "Schöneberg"],     // ImmoScout24: energy class + street
+      ["C Prenzlauer Berg", "Prenzlauer Berg"],          // ImmoScout24: energy class
+      ["C Flanaganstr. 27, Dahlem", "Dahlem"],
+      ["Prenzlauer Berg", "Prenzlauer Berg"],
+      ["A+ Kreuzberg", "Kreuzberg"],                     // Immowelt: A+ class
+      ["Geschoss EG/1 Friedrichshain", "Friedrichshain"],// Immowelt: ground floor
+      ["Geschoss -2/5 Kreuzberg", "Kreuzberg"],
+      ["Geschoss 2/2 C Kreuzberg", "Kreuzberg"],
+      ["3. Geschoss Schöneberg", "Schöneberg"],
+      ["5 Geschosse Charlottenburg", "Charlottenburg"],
+      ["frei ab sofort Charlottenburg", "Charlottenburg"],
+      ["Geschoss 3/4, frei ab 01.02.2027 Friedrichshain", "Friedrichshain"],
+      ["Charlottenburg-Wilmersdorf", "Charlottenburg-Wilmersdorf"],
+    ];
+    for (const [raw, want] of cases) expect([raw, cleanCardLocation(raw)]).toEqual([raw, want]);
+    expect(cleanCardLocation("")).toBeNull();
+    expect(cleanCardLocation(null)).toBeNull();
+  });
+
+  test("ingest stores the cleaned district for chrome rows", () => {
+    useTempDb();
+    const base = fixture("immowelt")[0];
+    const chrome = ingestListings([{ ...base, external_id: "loc-1", url: "https://www.immowelt.de/expose/loc-1", district: "A+ Kreuzberg" }], { channel: "chrome", portal: "immowelt" }, cfg);
+    expect(chrome.new[0].district).toBe("Kreuzberg");
   });
 });
