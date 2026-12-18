@@ -298,12 +298,13 @@ describe("district aliases", () => {
 describe("target postcodes", () => {
   // Tier A + tier B inside the Ring, from rocks/berlin-housing-prices/scripts/target_postcodes_map.py.
   const tierA = ["10783", "10825", "10827", "10823", "10777", "10963", "10961", "10997", "10999", "10965", "10407", "10247"];
-  const tierBInsideRing = ["10585", "14057", "14059", "10625", "10627", "10587", "10717"];
+  // Ring rule: inside the Ringbahn, or a Ringbahn station lies in the postcode.
+  const tierBInsideRing = ["10585", "14057", "14059", "10625", "10627", "10587", "10717", "12161", "13347", "13353", "12435"];
   const tierC = ["10779", "10829", "10405", "10437", "10439", "10435", "10249", "10245", "10967"];
-  const outsideRing = ["12161", "13349", "13351", "13347", "13353", "12435"];
+  const outsideRing = ["13349", "13351"];
   const leftOut = ["10781", "12159", "10969", "10409", "13355"];
 
-  test("the config lists tier A and tier B inside the Ring, and nothing else", () => {
+  test("the config lists tier A and tier B on the Ring, and nothing else", () => {
     expect([...(cfg.search.postcodes ?? [])].sort()).toEqual([...tierA, ...tierBInsideRing].sort());
   });
   test("a listing postcode decides: listed matches, anything else is a mismatch", () => {
