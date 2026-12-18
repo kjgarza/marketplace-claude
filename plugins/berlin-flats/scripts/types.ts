@@ -67,6 +67,8 @@ export interface Listing {
   raw_json?: string | null;
   reject_reason?: string | null;
   image_urls?: string[];
+  /** Search card from a "Weitere Treffer in angrenzenden Regionen" section: outside the searched area. Not persisted. */
+  spillover?: boolean;
 }
 
 /** Input to scripts/ingest.ts: one listing as a source (HTTP, Chrome, manual) saw it. */

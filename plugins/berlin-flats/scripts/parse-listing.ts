@@ -224,6 +224,85 @@ export function kleinanzeigenCardMeta($: cheerio.CheerioAPI): Map<string, { date
   return out;
 }
 
+const IS24_MIN_CARD_TEXT = 60;
+const IS24_SPILLOVER_HEADING = /Weitere Treffer in angrenzenden Regionen/i;
+
+/**
+ * ImmoScout24 district pages end with a "Weitere Treffer in angrenzenden Regionen" section: cards from
+ * neighbouring areas. Returns the expose ids that appear only after that heading (document order).
+ */
+function immoscoutSpilloverIds($: cheerio.CheerioAPI): Set<string> {
+  const inArea = new Set<string>();
+  const after = new Set<string>();
+  let past = false;
+  $('*').each((_, el) => {
+    if (!past) {
+      const own = $(el).contents().filter((_, n) => n.type === 'text').text();
+      if (IS24_SPILLOVER_HEADING.test(own)) { past = true; return; }
+    }
+    if ($(el).is('a')) {
+      const id = ($(el).attr('href') || '').match(/\/expose\/(\d+)/)?.[1];
+      if (id) (past ? after : inArea).add(id);
+    }
+  });
+  return new Set([...after].filter((id) => !inArea.has(id)));
+}
+
+/** In-area hit count from the page title or h1 ("13 Wohnungen mieten in Schöneberg", "5 Mietwohnungen in Wilmersdorf"). */
+export function parseImmoscoutAreaCount(html: string): number | null {
+  const $ = cheerio.load(html);
+  for (const text of [$('h1').first().text(), $('title').first().text()]) {
+    const m = text.replace(/\s+/g, ' ').match(/(\d[\d.]*)\s+(?:Miet)?[Ww]ohnungen?(?:\s+mieten)?\s+in\b/);
+    if (m) return parseInt(m[1].replace(/\./g, ''), 10);
+  }
+  return null;
+}
+
+/**
+ * ImmoScout24 result cards: one per unique a[href*="/expose/<digits>"]. Walk up from the link until the
+ * text holds the whole card (title, price, m², Zi., "Ortsteil, Berlin"). The full card
+ * text goes into `description` so the category rules can see the noise markers (Tauschwohnung,
+ * Nachvermietung ab ..., deaktiviert vor ..., Befristet).
+ */
+function parseImmoscoutCardLinks($: cheerio.CheerioAPI): Listing[] {
+  const out: Listing[] = [];
+  const seen = new Set<string>();
+  const spill = immoscoutSpilloverIds($);
+  $('a[href*="/expose/"]').each((_, a) => {
+    const id = ($(a).attr('href') || '').match(/\/expose\/(\d+)/)?.[1];
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    let node = $(a);
+    let text = node.text().replace(/\s+/g, ' ').trim();
+    // Climb until the text holds the price too, but never into a parent that wraps another card.
+    while ((text.length <= IS24_MIN_CARD_TEXT || !text.includes('€')) && node.parent().length
+      && !node.parent().is('body, html') && node.parent().find('a[href*="/expose/"]').toArray().every((x) => ($(x).attr('href') || '').includes(id))) {
+      node = node.parent();
+      text = node.text().replace(/\s+/g, ' ').trim();
+    }
+    // First price is the rent; a range ("1.187–1.313 €") is not a rent.
+    const priceM = text.match(/(\d[\d.]*(?:,\d+)?)(\s*[–—-]\s*\d[\d.]*(?:,\d+)?)?\s*€/);
+    const sqmM = text.match(/(\d+(?:,\d+)?)\s*m²/);
+    const roomsM = text.match(/(\d+(?:,\d+)?)\s*Zi\./);
+    const locM = text.match(/Zi\.\s*(.+?),\s*Berlin/);
+    out.push({
+      portal: 'immoscout24',
+      external_id: id,
+      url: `https://www.immobilienscout24.de/expose/${id}`,
+      title: (priceM ? text.slice(0, priceM.index) : text).trim() || text,
+      // The search filters on pricetype=calculatedtotalrent, so the card price is taken as the warm rent.
+      warm_rent: priceM && !priceM[2] ? parseEurDe(priceM[1]) : null,
+      sqm: sqmM ? parseFloatDe(sqmM[1]) : null,
+      rooms: roomsM ? parseFloatDe(roomsM[1]) : null,
+      district: locM ? cleanDistrict(locM[1]) : '',
+      description: text,
+      posted_at: '',
+      ...(spill.has(id) ? { spillover: true } : {}),
+    });
+  });
+  return out;
+}
+
 export function parseSearchResults(html: string, portal: string, now: Date = new Date()): Listing[] {
   const $ = cheerio.load(html);
   const listings: Listing[] = [];
@@ -297,7 +376,10 @@ export function parseSearchResults(html: string, portal: string, now: Date = new
       } catch (_) { /* fall through to DOM */ }
     }
 
-    // DOM fallback
+    // Card links: the live results page has no __NEXT_DATA__ or JSON-LD (Chrome check, 2026-12-18).
+    if (listings.length === 0) listings.push(...parseImmoscoutCardLinks($));
+
+    // Legacy DOM fallback
     if (listings.length === 0) {
       $('[data-id]').each((_, el) => {
         const $el = $(el);

@@ -1,14 +1,15 @@
 #!/usr/bin/env bun
 import { fileURLToPath } from "node:url";
 import { fetchPage as defaultFetchPage } from './scrape.ts';
-import { parseSearchResults, parseDetail } from './parse-listing.ts';
+import { parseSearchResults, parseDetail, parseImmoscoutAreaCount } from './parse-listing.ts';
+import { matchDistrict } from './districts.ts';
 import { getLastSuccessfulRunAt, isSeen, listDetailCandidates, markGone, recordRun } from './db.ts';
 import { loadConfig } from './config.ts';
 import { evaluatePortalHealth } from './health.ts';
 import type { Listing, PluginConfig, RawListing, RunUrlRecord, ScrapeResult, SearchCriteria } from "./types.ts";
 import { ingestListings } from './ingest.ts';
 import { evaluatePrefs } from './prefs.ts';
-import { classifyCategory, detectWbs } from './extract.ts';
+import { categoryOptions, classifyCategory, detectWbs } from './extract.ts';
 import { fitScore } from './fit-score.ts';
 import { footerLine, groupListings } from './report.ts';
 
@@ -96,25 +97,24 @@ export const PARSE_ERROR_MIN_HTML = 200_000;
 /** At most this many detail pages are fetched per portal per run; the rest wait for the next run. */
 export const MAX_DETAIL_FETCHES = 10;
 
-// ImmoScout24: district slug for path-based URL (more reliable than geocodes for sub-districts)
-const IS24_DISTRICT_SLUGS: Record<string, string> = {
-  'Mitte':           'mitte',
-  'Prenzlauer Berg': 'prenzlauer-berg',
-  'Friedrichshain':  'friedrichshain',
-  'Kreuzberg':       'kreuzberg',
-  'Neukölln':        'neukoelln',
-  'Schöneberg':      'schoeneberg',
-  'Charlottenburg':  'charlottenburg',
-  'Wilmersdorf':     'wilmersdorf',
-  'Steglitz':        'steglitz',
-  'Tempelhof':       'tempelhof',
+// ImmoScout24: district -> [Bezirk slug, Ortsteil slug]. The search path needs both:
+// /Suche/de/berlin/berlin/<bezirk>/<ortsteil>/wohnung-mieten. Berlin-wide, Ortsteil-only and geocode
+// URLs returned ImmoScout24's own 404 page (live check in Chrome, 2026-12-18).
+// All six slugs verified live in Chrome, 2026-12-18.
+const IS24_DISTRICT_SLUGS: Record<string, [string, string]> = {
+  'Schöneberg':      ['tempelhof-schoeneberg', 'schoeneberg'],
+  'Kreuzberg':       ['friedrichshain-kreuzberg', 'kreuzberg'],
+  'Friedrichshain':  ['friedrichshain-kreuzberg', 'friedrichshain'],
+  'Prenzlauer Berg': ['pankow', 'prenzlauer-berg'],
+  'Charlottenburg':  ['charlottenburg-wilmersdorf', 'charlottenburg'],
+  'Wilmersdorf':     ['charlottenburg-wilmersdorf', 'wilmersdorf'],
 };
 
 /** One search URL per configured district (deduplicated); the whole city when none is usable. */
 export function buildSearchUrls(portal: string, criteria: SearchCriteria): string[] {
   const {
     districts = [],
-    max_cold_rent_eur = 1600,
+    max_warm_rent_eur = 2000,
     min_rooms = 2,
     min_sqm = 55,
   } = criteria;
@@ -125,19 +125,12 @@ export function buildSearchUrls(portal: string, criteria: SearchCriteria): strin
   }
 
   if (portal === 'immoscout24') {
-    const slugs = districts.map((d) => IS24_DISTRICT_SLUGS[d]).filter((x): x is string => !!x);
-    const locations = slugs.length ? [...new Set(slugs)].map((slug) => `berlin/${slug}`) : ['berlin'];
-    return locations.map((locationPath) => {
-      const params = new URLSearchParams({
-        price: `-${max_cold_rent_eur}`,
-        numberofrooms: `${min_rooms}.0-`,
-        livingspace: `${min_sqm}.0-`,
-        sorting: '2',
-        pricetype: 'rentpermonth',
-        realestatetype: 'apartment',
-      });
-      return `https://www.immobilienscout24.de/Suche/de/${locationPath}/wohnung-mieten?${params}`;
-    });
+    // No verified Berlin-wide URL exists, so districts without a slug are skipped (no URL, no hunt).
+    const paths = districts.map((d) => IS24_DISTRICT_SLUGS[d]).filter((x): x is [string, string] => !!x)
+      .map(([bezirk, ortsteil]) => `berlin/berlin/${bezirk}/${ortsteil}`);
+    // Param order matches the URL verified in Chrome. pricetype=calculatedtotalrent filters on warm rent.
+    const query = `price=-${max_warm_rent_eur}.0&pricetype=calculatedtotalrent&numberofrooms=${min_rooms}.0-&livingspace=${min_sqm}.0-&sorting=2`;
+    return [...new Set(paths)].map((p) => `https://www.immobilienscout24.de/Suche/de/${p}/wohnung-mieten?${query}`);
   }
 
   if (portal === 'inberlinwohnen') {
@@ -204,7 +197,7 @@ function mergeDetail(card: Listing, detail: Listing): Listing {
 
 /** True when card data alone already rules the listing out: it needs no detail page. */
 function rejectedByCard(card: Listing, cfg: PluginConfig): boolean {
-  if (classifyCategory(card.title, card.description) !== 'flat') return true;
+  if (classifyCategory(card.title, card.description, categoryOptions(cfg.profile)) !== 'flat') return true;
   if (detectWbs(card.title, card.description) && cfg.profile.wbs !== true) return true;
   return evaluatePrefs(card, cfg.search).status === 'reject';
 }
@@ -256,8 +249,21 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
           const pageCards = parseSearchResults(res.html, portal, now);
           const unseen = pageCards.filter((c) => !isSeen(portal, c.external_id)).length;
           urlRuns.push({ url, page, cards: pageCards.length, new: unseen, already_seen: pageCards.length - unseen });
+          const areaCount = portal === 'immoscout24' ? parseImmoscoutAreaCount(res.html) : null;
+          // "Weitere Treffer in angrenzenden Regionen" cards are outside the searched area: they stay only when
+          // their own district is a configured one. One expose ID is kept once per run, in-area copy preferred.
+          let spill = 0, spillDropped = 0;
           for (const card of pageCards) {
-            if (card.external_id && !byId.has(card.external_id)) byId.set(card.external_id, card);
+            if (!card.external_id) continue;
+            if (card.spillover) {
+              spill++;
+              if (matchDistrict(cfg.search.districts, card) !== 'match') { spillDropped++; continue; }
+            }
+            const prev = byId.get(card.external_id);
+            if (!prev || (prev.spillover && !card.spillover)) byId.set(card.external_id, card);
+          }
+          if (areaCount !== null || spill > 0) {
+            log(`[hunt] page: ${pageCards.length} cards, in-area count ${areaCount ?? '?'}, spillover ${spill} (${spillDropped} dropped)`);
           }
           if (portal !== 'kleinanzeigen' || !shouldFetchNextPage(portal, pageCards, page, isSeen, KA_MAX_PAGES, since)) break;
         }

@@ -72,16 +72,18 @@ strategy:
     playwright_stealth: 10
 
 query_grammar:
-  search_url_template: "https://www.immobilienscout24.de/Suche/de/wohnung-mieten?geocodes={geocode}&price=-{max_cold_rent}&numberofrooms={min_rooms}.0-&livingspace={min_sqm}.0-&sorting=2&pricetype=rentpermonth&realestatetype=apartment"
-  district_encoding: hierarchical_slug
+  # Verified live in Chrome 2026-12-18: path needs Bezirk and Ortsteil. Berlin-wide, Ortsteil-only and geocodes= URLs return a 404 page.
+  # pricetype=calculatedtotalrent filters on warm rent (Gesamtmiete); use rentpermonth for cold rent.
+  search_url_template: "https://www.immobilienscout24.de/Suche/de/berlin/berlin/{bezirk}/{ortsteil}/wohnung-mieten?price=-{max_warm_rent}.0&pricetype=calculatedtotalrent&numberofrooms={min_rooms}.0-&livingspace={min_sqm}.0-&sorting=2"
+  district_encoding: bezirk_ortsteil_slug
+  # Source of truth is IS24_DISTRICT_SLUGS in scripts/hunt.ts. Only Schöneberg is verified.
   district_map:
-    "Mitte":           "1276003001011"
-    "Prenzlauer Berg": "1276003001023"
-    "Friedrichshain":  "1276003001008"
-    "Kreuzberg":       "1276003001012"
-    "Neukölln":        "1276003001018"
-    "Charlottenburg":  "1276003001004"
-    "Berlin (all)":    "1276003001"
+    "Schöneberg":      "tempelhof-schoeneberg/schoeneberg"
+    "Kreuzberg":       "friedrichshain-kreuzberg/kreuzberg"
+    "Friedrichshain":  "friedrichshain-kreuzberg/friedrichshain"
+    "Prenzlauer Berg": "pankow/prenzlauer-berg"
+    "Charlottenburg":  "charlottenburg-wilmersdorf/charlottenburg"
+    "Wilmersdorf":     "charlottenburg-wilmersdorf/wilmersdorf"
   rent_param: "price"
   rent_format: "-max (dash prefix, e.g. -1300)"
   sqm_param: "livingspace"
