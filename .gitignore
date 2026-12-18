@@ -24,3 +24,7 @@ CLAUDE.local.md
 .claude/skills/
 .claude/worktrees/
 .claude/settings.local.json
+
+# Python bytecode and test caches
+__pycache__/
+.pytest_cache/
