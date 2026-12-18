@@ -250,6 +250,21 @@ describe("extract", () => {
     expect(studentTagNote(["Aufzug", "Für Studierende"])).toBe("Nur für Studierende");
     expect(studentTagNote(["Balkon", "Mit WBS"])).toBeNull();
   });
+  test("a seeker of a Nachmieter-Wohnung is still a wanted ad", () => {
+    expect(classifyCategory("Suche Nachmieterwohnung in Neukölln")).toBe("wanted");
+    expect(classifyCategory("Suche Nachmieter-Wohnung 3 Zimmer")).toBe("wanted");
+    expect(classifyCategory("Wir suchen Nachmietende für 2 Zimmer")).toBe("flat");
+    expect(classifyCategory("Suche Nachmieterin ab März")).toBe("flat");
+  });
+  test("age-restricted senior housing is its own category; senior-friendly flats are not", () => {
+    expect(classifyCategory("Seniorenresidenz Alt-Britz: barrierefreie 1-Zimmer-Wohnung, erst ab 60 Jahren")).toBe("senior");
+    expect(classifyCategory("Wohnen in der Seniorenresidenz")).toBe("senior");
+    expect(classifyCategory("Seniorenwohnung mit Service über SOPHIA")).toBe("senior");
+    expect(classifyCategory("Komfortables Wohnen mit Service für Senioren")).toBe("senior");
+    expect(classifyCategory("Zurücklehnen & genießen", "Wohnungen für Menschen ab 65 Jahren")).toBe("senior");
+    expect(classifyCategory("4 Zimmer Altbau, seniorengerecht und barrierefrei")).toBe("flat");
+    expect(classifyCategory("3 Zimmer", "Ruhige Hausgemeinschaft, auch für Senioren geeignet")).toBe("flat");
+  });
   test("fills sqm and rooms on ingest", () => {
     useTempDb();
     const res = ingestListings([flat({ title: "Altbau 4 Zimmer 110 m²", sqm: null, rooms: null })], { channel: "http", portal: "kleinanzeigen" }, cfg);
