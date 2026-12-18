@@ -179,6 +179,33 @@ function kleinanzeigenJsonLd($: cheerio.CheerioAPI): LdFacts {
   return out;
 }
 
+/** Astro serialises props as [0, value] (scalar/object) and [1, [...]] (array); strip the wrappers. */
+function unwrapAstro(v: unknown): unknown {
+  if (Array.isArray(v) && v.length === 2 && (v[0] === 0 || v[0] === 1)) {
+    return v[0] === 1 ? (v[1] as unknown[]).map(unwrapAstro) : unwrapAstro(v[1]);
+  }
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unwrapAstro(x)]));
+  return v;
+}
+
+/**
+ * Kleinanzeigen search cards render their date ("Heute, 20:08", "15.12.2026") only inside the
+ * hydration props of the result list (`sortingDate`), not in the card text. Map ad id to that string.
+ */
+export function kleinanzeigenCardDates($: cheerio.CheerioAPI): Map<string, string> {
+  const out = new Map<string, string>();
+  $('[props*="resultAds"]').each((_, el) => {
+    try {
+      const props = unwrapAstro(JSON.parse($(el).attr('props') ?? '')) as { resultAds?: Array<{ organicAdPreview?: { id?: number; sortingDate?: string } }> };
+      for (const ad of props.resultAds ?? []) {
+        const p = ad.organicAdPreview;
+        if (p?.id != null && p.sortingDate) out.set(String(p.id), p.sortingDate);
+      }
+    } catch { /* unparseable props: fall back to card text */ }
+  });
+  return out;
+}
+
 export function parseSearchResults(html: string, portal: string, now: Date = new Date()): Listing[] {
   const $ = cheerio.load(html);
   const listings: Listing[] = [];
@@ -186,6 +213,7 @@ export function parseSearchResults(html: string, portal: string, now: Date = new
   if (portal === 'kleinanzeigen') {
     // Cards carry no stable class names: anchor on the ad link, then read the nearest <article>.
     const seen = new Set<string>();
+    const cardDates = kleinanzeigenCardDates($);
     $('a[href*="/s-anzeige/"]').each((_, a) => {
       const href = $(a).attr('href') || '';
       // Only the apartment-rental category (-203-); skip anything else the page links to.
@@ -217,7 +245,8 @@ export function parseSearchResults(html: string, portal: string, now: Date = new
         rooms: roomsM ? parseFloatDe(roomsM[1]) : null,
         district: cleanDistrict(location),
         postcode: extractPostcode(location),
-        posted_at: parseGermanDate(art.text().replace(/\s+/g, ' '), now),
+        // Hydration date first: the card text can contain dates from the ad description ("ab dem 01.01.2027").
+        posted_at: parseGermanDate(cardDates.get(external_id) ?? '', now) ?? parseGermanDate(art.text().replace(/\s+/g, ' '), now),
       });
     });
   }

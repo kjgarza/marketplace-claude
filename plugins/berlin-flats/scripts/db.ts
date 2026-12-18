@@ -111,6 +111,16 @@ export function getDb(dbPath = resolveDbPath()): SqliteDb {
       field_presence TEXT,
       error         TEXT
     );
+    CREATE TABLE IF NOT EXISTS run_urls (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id       INTEGER NOT NULL,
+      url          TEXT NOT NULL,
+      page         INTEGER NOT NULL,
+      cards        INTEGER NOT NULL,
+      new          INTEGER NOT NULL,
+      already_seen INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_run_urls_run ON run_urls(run_id);
   `);
   // Migration: ensure reject_reason exists for databases created before this column was added
   ensureColumn(_db, 'listings', 'reject_reason', 'TEXT');
@@ -331,9 +341,9 @@ export function getByVerdicts(verdicts: string[]): Listing[] {
   ).all(params) as Listing[];
 }
 
-export function recordRun(run: RunRecord): void {
+export function recordRun(run: RunRecord): number {
   const db = getDb();
-  db.query(`
+  const res = db.query(`
     INSERT INTO runs (portal, tier, http_ok, html_length, cards_found, new_count,
       detail_ok, detail_total, field_presence, error, channel, status, http_status, duration_ms)
     VALUES ($portal, $tier, $http_ok, $html_length, $cards_found, $new_count,
@@ -354,6 +364,16 @@ export function recordRun(run: RunRecord): void {
     $http_status: run.http_status ?? null,
     $duration_ms: run.duration_ms ?? null,
   } as never);
+  const runId = Number(res.lastInsertRowid);
+  for (const u of run.urls ?? []) {
+    db.query('INSERT INTO run_urls (run_id, url, page, cards, new, already_seen) VALUES ($run_id, $url, $page, $cards, $new, $already_seen)')
+      .run({ $run_id: runId, $url: u.url, $page: u.page, $cards: u.cards, $new: u.new, $already_seen: u.already_seen } as never);
+  }
+  return runId;
+}
+
+export function getRunUrls(runId: number): Array<{ url: string; page: number; cards: number; new: number; already_seen: number }> {
+  return getDb().query('SELECT url, page, cards, new, already_seen FROM run_urls WHERE run_id=$id ORDER BY id').all({ $id: runId } as never) as never;
 }
 
 export function getRecentRuns(portal: string, limit = 5): RunRecord[] {

@@ -5,7 +5,7 @@ import { parseSearchResults, parseDetail } from './parse-listing.ts';
 import { isSeen, listDetailCandidates, markGone, recordRun } from './db.ts';
 import { loadConfig } from './config.ts';
 import { evaluatePortalHealth } from './health.ts';
-import type { Listing, PluginConfig, RawListing, ScrapeResult, SearchCriteria } from "./types.ts";
+import type { Listing, PluginConfig, RawListing, RunUrlRecord, ScrapeResult, SearchCriteria } from "./types.ts";
 import { ingestListings } from './ingest.ts';
 import { evaluatePrefs } from './prefs.ts';
 import { classifyCategory, detectWbs } from './extract.ts';
@@ -41,6 +41,39 @@ const KA_DISTRICT_PAGES: Record<string, string> = {
   'Steglitz':        `${KA_BASE}/steglitz/c203l3414`,
   'Tempelhof':       `${KA_BASE}/tempelhof/c203l3402`,
 };
+
+/**
+ * Kleinanzeigen paging: after page 1 of a district, keep fetching `/seite:N/` while every card on
+ * the page is new to state.db, so a first run (or a run after a long gap) reaches past page 1 and
+ * a routine run stops at the first page that shows an ad we already know. The cap is 5: a page
+ * holds about 25 ads and the portal adds roughly 50-100 flat ads a day per district, so five pages
+ * (~125 ads) cover a week-long gap while a fresh database costs at most 5 paced requests per
+ * district (4 s apart, about 2 minutes for the whole run). `/seite:N/` is allowed by robots.txt;
+ * price, size, room, sorting and radius URL filters are not, so none are used.
+ */
+export const KA_MAX_PAGES = 5;
+
+/** `/pankow/c203l3464` -> `/pankow/seite:2/c203l3464`; page 1 is the URL itself. */
+export function pageUrl(searchUrl: string, page: number): string {
+  if (page <= 1) return searchUrl;
+  return searchUrl.replace(/\/(c\d+l\d+)$/, `/seite:${page}/$1`);
+}
+
+/** True when the next page should be fetched: this page had cards, all unseen, and the cap is not reached. */
+export function shouldFetchNextPage(
+  portal: string,
+  cards: Array<{ external_id?: string }>,
+  page: number,
+  seen: (portal: string, externalId?: string) => boolean = isSeen,
+  maxPages: number = KA_MAX_PAGES,
+): boolean {
+  if (page >= maxPages || cards.length === 0) return false;
+  return cards.every((c) => !seen(portal, c.external_id));
+}
+
+/** A page this large with zero parsed cards means the card markup changed, not that the search is empty. */
+// A normal Kleinanzeigen search page is ~800 KB (probe 2026-12-18); an empty-result page is a few tens of KB.
+export const PARSE_ERROR_MIN_HTML = 200_000;
 
 /** At most this many detail pages are fetched per portal per run; the rest wait for the next run. */
 export const MAX_DETAIL_FETCHES = 10;
@@ -128,7 +161,7 @@ interface HuntOptions {
   now?: () => Date;
 }
 
-type RunStatus = 'ok' | 'empty' | 'blocked' | 'error';
+type RunStatus = 'ok' | 'empty' | 'blocked' | 'error' | 'parse_error';
 
 function toRaw(l: Listing, hasDetail?: boolean): RawListing {
   return {
@@ -183,20 +216,31 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
       let states: Array<'ok' | 'blocked' | 'error'> = [];
       let lastStatus: number | null = null;
       let htmlLength = 0;
+      let maxPageLength = 0;
       let searchError: string | null = null;
-      for (const searchUrl of searchUrls) {
-        log(`[hunt] URL: ${searchUrl}`);
-        const res = await fetchPage(searchUrl);
-        states.push(res.state);
-        lastStatus = res.status;
-        if (res.state !== 'ok' || !res.html) {
-          searchError = res.error ?? `${res.state}`;
-          if (res.state === 'blocked') break;
-          continue;
-        }
-        htmlLength += res.html.length;
-        for (const card of parseSearchResults(res.html, portal, now)) {
-          if (card.external_id && !byId.has(card.external_id)) byId.set(card.external_id, card);
+      const urlRuns: RunUrlRecord[] = [];
+      search: for (const searchUrl of searchUrls) {
+        for (let page = 1; ; page++) {
+          const url = pageUrl(searchUrl, page);
+          log(`[hunt] URL: ${url}`);
+          const res = await fetchPage(url);
+          states.push(res.state);
+          lastStatus = res.status;
+          if (res.state !== 'ok' || !res.html) {
+            searchError = res.error ?? `${res.state}`;
+            urlRuns.push({ url, page, cards: 0, new: 0, already_seen: 0 });
+            if (res.state === 'blocked') break search;
+            break;
+          }
+          htmlLength += res.html.length;
+          maxPageLength = Math.max(maxPageLength, res.html.length);
+          const pageCards = parseSearchResults(res.html, portal, now);
+          const unseen = pageCards.filter((c) => !isSeen(portal, c.external_id)).length;
+          urlRuns.push({ url, page, cards: pageCards.length, new: unseen, already_seen: pageCards.length - unseen });
+          for (const card of pageCards) {
+            if (card.external_id && !byId.has(card.external_id)) byId.set(card.external_id, card);
+          }
+          if (portal !== 'kleinanzeigen' || !shouldFetchNextPage(portal, pageCards, page)) break;
         }
       }
       const cards = [...byId.values()];
@@ -205,16 +249,20 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
       if (cards.length > 0) status = 'ok';
       else if (states.includes('blocked')) status = 'blocked';
       else if (states.includes('error') && !states.includes('ok')) status = 'error';
+      else if (maxPageLength > PARSE_ERROR_MIN_HTML) status = 'parse_error';
       else status = 'empty';
 
       if (cards.length === 0) {
-        const message = status === 'empty' ? null : (searchError ?? status);
+        const fetched = status === 'empty' || status === 'parse_error';
+        const message = status === 'empty' ? null
+          : status === 'parse_error' ? `fetched a ${maxPageLength}-byte page but parsed 0 cards: the card markup probably changed`
+          : (searchError ?? status);
         if (message) errors.push({ portal, message });
         footers.push(status === 'empty' ? footerLine(portal, 'empty', 0, []) : `${portal} ${status}: ${message}`);
         recordRun({
-          portal, tier: status === 'empty' ? 1 : 0, http_ok: status === 'empty' ? 1 : 0, html_length: htmlLength || null,
+          portal, tier: fetched ? 1 : 0, http_ok: fetched ? 1 : 0, html_length: htmlLength || null,
           cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message,
-          channel: 'http', status, http_status: lastStatus, duration_ms: Date.now() - started,
+          channel: 'http', status, http_status: lastStatus, duration_ms: Date.now() - started, urls: urlRuns,
         });
         continue;
       }
@@ -261,14 +309,14 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
       for (const rej of result.rejected) errors.push({ portal, message: `rejected ${rej.url ?? '?'}: ${rej.reason}` });
       if (detailBlocked) errors.push({ portal, message: `detail pages blocked: ${detailBlocked}` });
       allNew.push(...result.new);
-      const extra = ` [details: ${detailOk} fetched, ${detailFailed} failed${detailBlocked ? ', blocked' : ''}]`;
+      const extra = ` [pages: ${urlRuns.length}, details: ${detailOk} fetched, ${detailFailed} failed${detailBlocked ? ', blocked' : ''}]`;
       footers.push(footerLine(portal, 'ok', cards.length, result.new) + extra);
       recordRun({
         portal, tier: 1, http_ok: 1, html_length: htmlLength, cards_found: cards.length,
         new_count: result.new.length, detail_ok: detailOk, detail_total: detailOk + detailFailed,
         field_presence: result.new.length > 0 ? JSON.stringify(computeFieldPresence(result.new)) : null,
         error: detailBlocked ? `detail pages blocked: ${detailBlocked}` : null,
-        channel: 'http', status: 'ok', http_status: lastStatus, duration_ms: Date.now() - started,
+        channel: 'http', status: 'ok', http_status: lastStatus, duration_ms: Date.now() - started, urls: urlRuns,
       });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
