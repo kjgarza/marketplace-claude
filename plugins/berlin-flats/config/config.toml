@@ -12,10 +12,12 @@ employer          = "Digital Science"
 # Criteria from the 2026-12-05 questionnaire (notes: 10-Projects/new-home-2027/flat-questionnaire.md).
 # districts: the first one seeds the portal search URL; with postcodes set, the rest only
 # reject listings that carry no postcode.
-districts         = ["Schöneberg", "Kreuzberg", "Prenzlauer Berg", "Friedrichshain", "Charlottenburg", "Wilmersdorf"]
+districts         = ["Schöneberg", "Kreuzberg", "Prenzlauer Berg", "Friedrichshain", "Charlottenburg", "Wilmersdorf", "Wedding", "Treptow"]
 # A listing's postcode must be in this list. Source: dict T in
 # rocks/berlin-housing-prices/scripts/target_postcodes_map.py (notes: new-home-2027/target-postcodes.md).
-# Tier A (areas we love) + tier B inside the Ring (areas we accept).
+# Tier A (areas we love) + tier B (areas we accept).
+# Ring rule (Kristian, 2026-12-18): a postcode counts as "on the Ring" if it is inside the Ringbahn
+# or a Ringbahn station lies in it (within 150 m of its edge). Station hits noted per line.
 postcodes         = [
   "10783", "10825", "10827", "10823", "10777",           # A Schöneberg
   "10963", "10961", "10997", "10999", "10965",           # A Kreuzberg
@@ -23,12 +25,13 @@ postcodes         = [
   "10247",                                               # A Friedrichshain
   "10585", "14057", "14059", "10625", "10627", "10587",  # B Charlottenburg
   "10717",                                               # B Wilmersdorf
+  "12161",                                               # B Friedenau (S+U Bundesplatz)
+  "13347", "13353",                                      # B Wedding (S+U Wedding, S+U Westhafen, S Beusselstr.)
+  "12435",                                               # B Treptow (S Treptower Park)
 ]
 # Off until decided; move a line into the list above to search it.
-# Tier B outside the Ring (the "never outside the Ring" answer contradicts accepting these):
-#   "12161",                            # B Friedenau
-#   "13349", "13351", "13347", "13353", # B Wedding (13353 on the Ring line)
-#   "12435",                            # B Treptow
+# Tier B outside the Ring with no Ringbahn station, so excluded by the Ring rule:
+#   "13349", "13351",                   # B Wedding
 # Tier C, stretch budget (100 m² is about €2,300–2,480 warm):
 #   "10779", "10829",                   # C Schöneberg
 #   "10405", "10437", "10439", "10435", # C Prenzlauer Berg

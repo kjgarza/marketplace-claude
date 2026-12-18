@@ -9,6 +9,7 @@ import { canonicalExternalId } from "../ids.ts";
 import { BROWSER_PORTALS, buildPlan, immoweltUrl, recipePath } from "../browser-plan.ts";
 import { cleanCardLocation } from "../districts.ts";
 import type { PluginConfig, RawListing } from "../types.ts";
+import { searchUrls as immoscoutUrls } from "../sources/http-immoscout24.ts";
 
 const SCRIPTS = join(import.meta.dir, "..");
 const fixture = (portal: string): RawListing[] =>
@@ -42,9 +43,10 @@ describe("browser-plan URL building", () => {
     expect(plan[1].url).toContain("/friedrichshain-kreuzberg/kreuzberg/wohnung-mieten?");
   });
 
-  test("all six configured districts get an ImmoScout24 and an Immowelt entry; inberlinwohnen is one city-wide page", () => {
+  test("every district with a verified slug gets an ImmoScout24 and an Immowelt entry; inberlinwohnen is one city-wide page", () => {
     const plan = buildPlan(cfg);
-    expect(plan.filter((e) => e.portal === "immoscout24")).toHaveLength(cfg.search.districts!.length);
+    const mapped = cfg.search.districts!.filter((d) => immoscoutUrls({ ...cfg.search, districts: [d] }).length > 0);
+    expect(plan.filter((e) => e.portal === "immoscout24").map((e) => e.district)).toEqual(mapped);
     expect(plan.filter((e) => e.portal === "immowelt").map((e) => e.url)).toContain("https://www.immowelt.de/classified-search?distributionTypes=Rent&estateTypes=Apartment&locations=NBH2DE91302112&priceMax=2300&spaceMin=81&numberOfRoomsMin=3&order=DateDesc");
     expect(plan.filter((e) => e.portal === "inberlinwohnen")).toEqual([
       { portal: "inberlinwohnen", district: null, url: "https://www.inberlinwohnen.de/wohnungsfinder/", recipe: recipePath("inberlinwohnen") },
