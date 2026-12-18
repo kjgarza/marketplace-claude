@@ -1,5 +1,6 @@
 // report.ts — the three groups every hunt/triage view shows, plus the per-source footer line.
-import type { Listing } from "./types.ts";
+import type { Listing, PluginConfig } from "./types.ts";
+import { fitScore } from "./fit-score.ts";
 
 export interface Groups<T> { matches: T[]; near_misses: T[]; incomplete: T[] }
 
@@ -25,4 +26,20 @@ export function footerLine(portal: string, status: string, cards: number, fresh:
   for (const l of filtered) byReason.set(l.reject_reason ?? "other", (byReason.get(l.reject_reason ?? "other") ?? 0) + 1);
   const detail = [...byReason].sort((a, b) => b[1] - a[1]).map(([r, n]) => `${n} ${r}`).join(", ");
   return `${portal} ${status} ${cards} cards, ${fresh.length} new, ${filtered.length} filtered${detail ? ` (${detail})` : ""}`;
+}
+
+/** Human view of the three groups, each ranked by fit score. */
+export function renderGroups(groups: Groups<Listing>, cfg: PluginConfig): string {
+  const lines: string[] = [];
+  const show = (title: string, rows: Listing[]) => {
+    lines.push(`\n== ${title} (${rows.length}) ==`);
+    for (const l of [...rows].sort((a, b) => fitScore(b, cfg).score - fitScore(a, cfg).score)) {
+      const rent = l.warm_rent ? `warm €${l.warm_rent}` : l.cold_rent ? `cold €${l.cold_rent}` : "rent ?";
+      lines.push(`  [${fitScore(l, cfg).score}] ${l.title} | ${rent} | ${l.sqm ?? "?"} m² | ${l.rooms ?? "?"} rooms | ${l.district ?? "?"} ${l.postcode ?? ""} | ${l.portal}${l.reject_reason ? ` | ${l.reject_reason}` : ""}\n      ${l.url}`);
+    }
+  };
+  show("Matches", groups.matches);
+  show("Near misses", groups.near_misses);
+  show("Incomplete", groups.incomplete);
+  return lines.join("\n");
 }
