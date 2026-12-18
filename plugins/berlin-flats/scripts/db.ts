@@ -372,6 +372,12 @@ export function recordRun(run: RunRecord): number {
   return runId;
 }
 
+/** Timestamp (UTC) of the latest run for this portal that parsed cards, or null on a fresh database. */
+export function getLastSuccessfulRunAt(portal: string): Date | null {
+  const row = getDb().query("SELECT ts FROM runs WHERE portal=$portal AND status='ok' ORDER BY id DESC LIMIT 1").get({ $portal: portal } as never) as { ts?: string } | null;
+  return row?.ts ? new Date(row.ts.replace(' ', 'T') + 'Z') : null;
+}
+
 export function getRunUrls(runId: number): Array<{ url: string; page: number; cards: number; new: number; already_seen: number }> {
   return getDb().query('SELECT url, page, cards, new, already_seen FROM run_urls WHERE run_id=$id ORDER BY id').all({ $id: runId } as never) as never;
 }

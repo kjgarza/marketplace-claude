@@ -193,13 +193,31 @@ function unwrapAstro(v: unknown): unknown {
  * hydration props of the result list (`sortingDate`), not in the card text. Map ad id to that string.
  */
 export function kleinanzeigenCardDates($: cheerio.CheerioAPI): Map<string, string> {
-  const out = new Map<string, string>();
+  return new Map([...kleinanzeigenCardMeta($)].filter(([, m]) => m.date).map(([id, m]) => [id, m.date]));
+}
+
+/** Paid placements: `topAd`/`highlight` flags, or one of these entries in `appliedFeatures`. */
+const PROMOTED_FEATURES = new Set(['TOP_AD', 'PRIORITY_AD', 'HIGHLIGHT']);
+
+/**
+ * Per ad id, from the same hydration props: the date string and whether the card is a promoted
+ * placement. Promoted cards (probe 2026-12-18: `topAd: true`, or `appliedFeatures` containing
+ * TOP_AD, PRIORITY_AD or HIGHLIGHT) are pinned or boosted regardless of age, so paging must not
+ * treat them as evidence of what is new or old.
+ */
+export function kleinanzeigenCardMeta($: cheerio.CheerioAPI): Map<string, { date: string; promoted: boolean }> {
+  const out = new Map<string, { date: string; promoted: boolean }>();
   $('[props*="resultAds"]').each((_, el) => {
     try {
-      const props = unwrapAstro(JSON.parse($(el).attr('props') ?? '')) as { resultAds?: Array<{ organicAdPreview?: { id?: number; sortingDate?: string } }> };
+      const props = unwrapAstro(JSON.parse($(el).attr('props') ?? '')) as {
+        resultAds?: Array<{ organicAdPreview?: { id?: number; sortingDate?: string; topAd?: boolean; highlight?: boolean; priorityAd?: boolean; appliedFeatures?: string[] } }>;
+      };
       for (const ad of props.resultAds ?? []) {
         const p = ad.organicAdPreview;
-        if (p?.id != null && p.sortingDate) out.set(String(p.id), p.sortingDate);
+        if (p?.id == null) continue;
+        const promoted = p.topAd === true || p.highlight === true || p.priorityAd === true
+          || (p.appliedFeatures ?? []).some((f) => PROMOTED_FEATURES.has(f));
+        out.set(String(p.id), { date: p.sortingDate ?? '', promoted });
       }
     } catch { /* unparseable props: fall back to card text */ }
   });
@@ -213,7 +231,7 @@ export function parseSearchResults(html: string, portal: string, now: Date = new
   if (portal === 'kleinanzeigen') {
     // Cards carry no stable class names: anchor on the ad link, then read the nearest <article>.
     const seen = new Set<string>();
-    const cardDates = kleinanzeigenCardDates($);
+    const cardMeta = kleinanzeigenCardMeta($);
     $('a[href*="/s-anzeige/"]').each((_, a) => {
       const href = $(a).attr('href') || '';
       // Only the apartment-rental category (-203-); skip anything else the page links to.
@@ -246,7 +264,8 @@ export function parseSearchResults(html: string, portal: string, now: Date = new
         district: cleanDistrict(location),
         postcode: extractPostcode(location),
         // Hydration date first: the card text can contain dates from the ad description ("ab dem 01.01.2027").
-        posted_at: parseGermanDate(cardDates.get(external_id) ?? '', now) ?? parseGermanDate(art.text().replace(/\s+/g, ' '), now),
+        promoted: cardMeta.get(external_id)?.promoted ?? false,
+        posted_at: parseGermanDate(cardMeta.get(external_id)?.date ?? '', now) ?? parseGermanDate(art.text().replace(/\s+/g, ' '), now),
       });
     });
   }

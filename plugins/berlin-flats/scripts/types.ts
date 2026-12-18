@@ -58,6 +58,8 @@ export interface Listing {
   first_seen_at?: string | null;
   last_seen_at?: string | null;
   posted_at?: string | null;
+  /** Search card only: a paid placement (TOP/priority/highlight); never stored. */
+  promoted?: boolean;
   fetched_at?: string | null;
   scam_score?: number | null;
   verdict?: string;

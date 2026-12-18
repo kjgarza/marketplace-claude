@@ -305,6 +305,25 @@ describe("Kleinanzeigen paging", () => {
     expect(shouldFetchNextPage("kleinanzeigen", cards, KA_MAX_PAGES, seen([]))).toBe(false);
   });
 
+  test("promoted seen cards are ignored; a regular seen card or an old posted_at stops paging", () => {
+    const seen = (ids: string[]) => (_p: string, id?: string) => ids.includes(id ?? "");
+    const since = new Date("2026-12-17T10:00:00Z");
+    const promotedSeen = [{ external_id: "p1", promoted: true }, { external_id: "p2", promoted: true }];
+    const fresh = [{ external_id: "n1", posted_at: "2026-12-17T20:08:00+01:00" }, { external_id: "n2", posted_at: "2026-12-18" }];
+    // page 1: only promoted seen cards plus unseen regular cards keeps paging
+    expect(shouldFetchNextPage("kleinanzeigen", [...promotedSeen, ...fresh], 1, seen(["p1", "p2"]), KA_MAX_PAGES, since)).toBe(true);
+    // a regular seen card stops
+    expect(shouldFetchNextPage("kleinanzeigen", [...promotedSeen, ...fresh], 1, seen(["p1", "p2", "n2"]), KA_MAX_PAGES, since)).toBe(false);
+    // a regular unseen card older than the last run stops
+    const old = [...fresh, { external_id: "o1", posted_at: "2026-12-15T09:00:00+01:00" }];
+    expect(shouldFetchNextPage("kleinanzeigen", old, 1, seen([]), KA_MAX_PAGES, since)).toBe(false);
+    // a promoted card with an old date does not stop; no previous run means no date rule
+    expect(shouldFetchNextPage("kleinanzeigen", [{ external_id: "p3", promoted: true, posted_at: "2026-11-01" }, ...fresh], 1, seen([]), KA_MAX_PAGES, since)).toBe(true);
+    expect(shouldFetchNextPage("kleinanzeigen", old, 1, seen([]), KA_MAX_PAGES, null)).toBe(true);
+    // the cap still applies
+    expect(shouldFetchNextPage("kleinanzeigen", fresh, KA_MAX_PAGES, seen([]), KA_MAX_PAGES, since)).toBe(false);
+  });
+
   // Distinct ad ids per page so nothing is deduped away; a card page is built from the saved fixture ids.
   const cardPage = (ids: number[]) => "<html><body>" + ids.map((id) =>
     `<article data-adid="${id}"><a href="/s-anzeige/wohnung-${id}/${id}-203-3443"></a><h3><a href="/s-anzeige/wohnung-${id}/${id}-203-3443">Wohnung ${id}</a></h3><span>10827 Schöneberg</span></article>`).join("") + "</body></html>";
@@ -364,6 +383,22 @@ describe("funnel logging", () => {
     console.log = (m?: unknown) => { lines.push(String(m)); };
     try { await hunt({ portals: ["kleinanzeigen"], jsonMode: false, cfg: open(), fetchPage: fakeSite([]) }); } finally { console.log = orig; }
     expect(lines.find((l) => l.startsWith("[hunt] kleinanzeigen ok"))).toMatch(/\d+ filtered \(\d+ furnished_temp/);
+  });
+});
+
+describe("promoted cards on search pages", () => {
+  const ad = (id: number, extra: Record<string, unknown>) => [0, { organicAdPreview: [0, { id: [0, id], sortingDate: [0, "Heute, 10:00"], ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, Array.isArray(v) ? [1, v.map((x) => [0, x])] : [0, v]])) }] }];
+  const html = "<html><body><astro-island props='" + JSON.stringify({ resultAds: [1, [
+    ad(1, { topAd: true, appliedFeatures: ["TOP_AD", "PRIORITY_AD"] }),
+    ad(2, { topAd: false, appliedFeatures: ["PRIORITY_AD"] }),
+    ad(3, { topAd: false, highlight: true, appliedFeatures: [] }),
+    ad(4, { topAd: false, highlight: false, appliedFeatures: [] }),
+  ]] }) + "'></astro-island>" + [1, 2, 3, 4].map((id) =>
+    `<article><a href="/s-anzeige/w-${id}/${id}-203-3443"></a><h3><a href="/s-anzeige/w-${id}/${id}-203-3443">W ${id}</a></h3></article>`).join("") + "</body></html>";
+
+  test("topAd, highlight and TOP_AD/PRIORITY_AD features mark a card promoted; plain cards are not", () => {
+    const cards = parseSearchResults(html, "kleinanzeigen", new Date("2026-12-17T21:00:00Z"));
+    expect(cards.map((c) => c.promoted)).toEqual([true, true, true, false]);
   });
 });
 

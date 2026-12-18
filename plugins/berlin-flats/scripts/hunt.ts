@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { fetchPage as defaultFetchPage } from './scrape.ts';
 import { parseSearchResults, parseDetail } from './parse-listing.ts';
-import { isSeen, listDetailCandidates, markGone, recordRun } from './db.ts';
+import { getLastSuccessfulRunAt, isSeen, listDetailCandidates, markGone, recordRun } from './db.ts';
 import { loadConfig } from './config.ts';
 import { evaluatePortalHealth } from './health.ts';
 import type { Listing, PluginConfig, RawListing, RunUrlRecord, ScrapeResult, SearchCriteria } from "./types.ts";
@@ -43,9 +43,10 @@ const KA_DISTRICT_PAGES: Record<string, string> = {
 };
 
 /**
- * Kleinanzeigen paging: after page 1 of a district, keep fetching `/seite:N/` while every card on
- * the page is new to state.db, so a first run (or a run after a long gap) reaches past page 1 and
- * a routine run stops at the first page that shows an ad we already know. The cap is 5: a page
+ * Kleinanzeigen paging: after page 1 of a district, keep fetching `/seite:N/` until a regular
+ * (non-promoted) card is already in state.db or older than the last successful run, so a first run
+ * (or a run after a long gap) reaches past page 1 and a routine run stops at the first page that
+ * shows an ad we already know. The cap is 5: a page
  * holds about 25 ads and the portal adds roughly 50-100 flat ads a day per district, so five pages
  * (~125 ads) cover a week-long gap while a fresh database costs at most 5 paced requests per
  * district (4 s apart, about 2 minutes for the whole run). `/seite:N/` is allowed by robots.txt;
@@ -59,16 +60,33 @@ export function pageUrl(searchUrl: string, page: number): string {
   return searchUrl.replace(/\/(c\d+l\d+)$/, `/seite:${page}/$1`);
 }
 
-/** True when the next page should be fetched: this page had cards, all unseen, and the cap is not reached. */
+/**
+ * True when the next page should be fetched. Promoted cards (TOP/priority/highlight ads, pinned on
+ * page 1 and nearly always already seen) are ignored. Paging stops at the first regular card that
+ * is already in state.db, or whose `posted_at` is older than the previous successful run
+ * (`since`), on an empty page, and at the cap. A page of only promoted cards keeps paging.
+ */
 export function shouldFetchNextPage(
   portal: string,
-  cards: Array<{ external_id?: string }>,
+  cards: Array<{ external_id?: string; promoted?: boolean; posted_at?: string | null }>,
   page: number,
   seen: (portal: string, externalId?: string) => boolean = isSeen,
   maxPages: number = KA_MAX_PAGES,
+  since: Date | null = null,
 ): boolean {
   if (page >= maxPages || cards.length === 0) return false;
-  return cards.every((c) => !seen(portal, c.external_id));
+  return !cards.some((c) => {
+    if (c.promoted) return false;
+    if (seen(portal, c.external_id)) return true;
+    return since != null && isOlderThan(c.posted_at, since);
+  });
+}
+
+/** A date-only `posted_at` counts as the end of that day, so a same-day ad is never "older". */
+function isOlderThan(postedAt: string | null | undefined, since: Date): boolean {
+  if (!postedAt) return false;
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(postedAt) ? `${postedAt}T23:59:59+01:00` : postedAt);
+  return Number.isFinite(t) && t < since.getTime();
 }
 
 /** A page this large with zero parsed cards means the card markup changed, not that the search is empty. */
@@ -210,6 +228,7 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
     try {
       const now = nowFn();
       const searchUrls = buildSearchUrls(portal, cfg.search);
+      const since = getLastSuccessfulRunAt(portal);
 
       // 1. Search pages: one per district, paced by the client. Stop at the first wall.
       const byId = new Map<string, Listing>();
@@ -240,7 +259,7 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
           for (const card of pageCards) {
             if (card.external_id && !byId.has(card.external_id)) byId.set(card.external_id, card);
           }
-          if (portal !== 'kleinanzeigen' || !shouldFetchNextPage(portal, pageCards, page)) break;
+          if (portal !== 'kleinanzeigen' || !shouldFetchNextPage(portal, pageCards, page, isSeen, KA_MAX_PAGES, since)) break;
         }
       }
       const cards = [...byId.values()];

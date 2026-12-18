@@ -82,16 +82,35 @@ market), `scam-patterns`, `flat-assessment`, `application-dossier`, `message-ton
 
 `config/config.toml` holds four things:
 
-- `[profile]`: name, move-in window, contract type, Schufa and WBS status, employer.
-- `[search]`: districts, rooms, minimum size, rent caps, required keywords, deal-breakers.
+- `[profile]`: your name, move-in window, contract type, Schufa and WBS status, employer. Used
+  for message drafts and the application dossier, never for filtering.
+- `[search]`: the criteria below.
 - `[portals]`: which portals are enabled.
 - `[scam_detection]`, `[contact]`, `[notifications]`: thresholds, message language and tone.
 
+`[search]` fields (all values are yours to set; the file in the repo is one person's example):
+
+| Field | What it does | Default if omitted |
+|---|---|---|
+| `districts` | District names to search. One Kleinanzeigen search URL per district. | none |
+| `postcodes` | When set, a listing's postcode must be in this list; `districts` then only reject listings that carry no postcode. | no postcode filter |
+| `min_rooms` / `max_rooms` | Room bounds. `max_rooms` is optional: leave it out to accept any room count. | `min_rooms` required, no max |
+| `min_sqm` | Minimum living area. Listings with unknown size are kept and flagged incomplete. | required |
+| `max_warm_rent_eur` / `max_cold_rent_eur` | Rent caps. A listing is checked against whichever rent it states. | warm required, cold optional |
+| `near_miss_rent_pct` | Fraction over a rent cap that is still shown as a near miss instead of rejected. | `0.15` |
+| `near_miss_size_pct` | Fraction under `min_sqm` that is still shown as a near miss. | `0.10` |
+| `keywords_required` | Terms that must appear in title or description (skipped when there is no description). | none |
+| `nice_to_have` | Terms that add fit-score points; never filter. | none |
+| `deal_breakers` | Terms that reject a listing outright. | none |
+
+Illustrative example (not a recommendation): `min_sqm = 80`, `max_warm_rent_eur = 1800`,
+`near_miss_rent_pct = 0.15` accepts up to 80 m² at €1,800 warm, and shows a 72 m² flat at €2,000
+warm as a near miss (up to €2,070 warm and down to 72 m²).
+
 Two things to know before relying on it:
 
-- **It is stale.** It currently asks for Schöneberg only, at least 100 m², "Altbau" required,
-  moving in June to September 2026. That combination matched 2 of 120 fetched listings, and
-  neither was a real candidate.
+- **Check it before the first run.** The shipped file holds one person's profile and criteria;
+  replace the `[profile]` and `[search]` values with your own.
 - **Some keys do nothing.** No script reads `move_in_earliest`, `move_in_latest`,
   `max_concurrent`, `cache_ttl_listing_s`, `auto_send`, `notifications.desktop` or
   `threshold_block`.
@@ -139,14 +158,14 @@ Ordered by how much they hurt.
    fields pass every filter.
 5. **Noise.** About 82% of fetched Kleinanzeigen results are swap ads, furnished or temporary
    lets, or wanted-ads. Nothing filters these as categories.
-6. **Size and rooms are missing on Kleinanzeigen**, so `min_sqm` does nothing there and fit
+6. **Size and rooms are missing on Kleinanzeigen cards**, so `min_sqm` does nothing until the detail page is read and fit
    scores bunch together.
 7. **Failures are silent.** A dead portal, a crashed run or a failed Telegram send produces no
    alert, and nothing records what you were notified about.
 8. **No speed measurement.** The plugin does not record when a listing was published, first
    seen, or notified.
 9. **Applying is designed for after a viewing.** `/prepare-application` cannot pick a fresh
-   listing, and message drafts hard-code a June 2026 move-in.
+   listing, and message drafts hard-code a move-in date.
 
 ## What it will not do
 
