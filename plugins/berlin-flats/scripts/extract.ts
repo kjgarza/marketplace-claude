@@ -1,6 +1,6 @@
 // extract.ts — fill sqm/rooms from ad text, classify junk (swap/wanted/furnished/room), detect WBS.
 
-export type Category = "flat" | "swap" | "wanted" | "student" | "furnished_temp" | "room";
+export type Category = "flat" | "swap" | "wanted" | "student" | "furnished_temp" | "room" | "nachvermietung" | "deactivated" | "fixed_term";
 
 function num(s: string): number {
   return parseFloat(s.replace(",", "."));
@@ -33,13 +33,32 @@ const CATEGORY_RULES: Array<{ category: Category; pattern: RegExp; titleOnly?: b
   // "für Studenten" can be an ad's "ideal für Studenten" sales line, so it needs nur/exklusiv/ausschließlich.
   { category: "student", pattern: /(?:\bnur|\bexklusiv|\bausschlie(?:ß|ss)lich)\s+(?:für|an)\s+(?:studierende|studenten|student\*innen|azubis)|studierendenwohn|studentenwohn|studierendenapartment|studentenapartment|\bstudierendenheim/i },
   { category: "room", pattern: /wg-?zimmer|zimmer in (?:einer |der )?wg|\bwg-?mitbewohner|\bmitbewohner/i },
-  { category: "furnished_temp", pattern: /(?<!un)möbliert|(?<!un)moebliert|zwischenmiete|untermiete|\bbefristet|auf zeit\b|zeitmietvertrag/i },
+  // ImmoScout24 cards: "Nachvermietung ab Aug. ... 1.187–1.313 €" is a price range for a flat that is not
+  // a live advert yet; "deaktiviert vor 6 T." marks an advert that was taken down.
+  { category: "nachvermietung", pattern: /nachvermietung ab\b[\s\S]{0,200}?\d[\d.,]*\s*[–—-]\s*\d[\d.,]*\s*€/i },
+  { category: "deactivated", pattern: /\bdeaktiviert vor\b/i },
+  // Fixed-term contract. Loose on purpose: ImmoScout24 titles carry the typo "Befristetet". "unbefristet" and
+  // "keine Befristung" do not match. Skipped when the profile accepts fixed-term contracts.
+  { category: "fixed_term", pattern: /(?<!un)(?<!keine )befrist/i },
+  { category: "furnished_temp", pattern: /(?<!un)möbliert|(?<!un)moebliert|zwischenmiete|untermiete|auf zeit\b|zeitmietvertrag/i },
 ];
 
-export function classifyCategory(title?: string | null, description?: string | null): Category {
+export interface CategoryOptions {
+  /** True when the profile accepts fixed-term (befristet) contracts: the fixed_term rule is skipped. */
+  allowFixedTerm?: boolean;
+}
+
+/** Category options from the profile: fixed-term is allowed only when contract_type lists "befristet". */
+export function categoryOptions(profile: Record<string, unknown> | undefined): CategoryOptions {
+  const ct = profile?.contract_type;
+  return { allowFixedTerm: Array.isArray(ct) && ct.some((c) => String(c).toLowerCase() === "befristet") };
+}
+
+export function classifyCategory(title?: string | null, description?: string | null, opts: CategoryOptions = {}): Category {
   const t = title ?? "";
   const all = `${t} ${description ?? ""}`;
   for (const rule of CATEGORY_RULES) {
+    if (rule.category === "fixed_term" && opts.allowFixedTerm) continue;
     if (rule.pattern.test(rule.titleOnly ? t : all)) return rule.category;
   }
   return "flat";

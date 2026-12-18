@@ -35,13 +35,22 @@ postcodes         = [
 #   "10249", "10245",                   # C Friedrichshain
 #   "10967",                            # C Kreuzberg
 min_rooms         = 3
-max_rooms         = 4
-min_sqm           = 100
-# Warm cap: the target-postcodes budget anchor. Answers were €1,800 (Kristian) and €2,100 (Claudia) max.
+# No max_rooms on purpose: a 165 m², 5-room flat at €2,124 cold was wrongly rejected by a cap of 4.
+# Size and rent already bound the search; set max_rooms only to exclude big flats.
+# Claudia's stated minimum (Kristian's earlier 100 m² was stricter than her answer).
+min_sqm           = 90
+# Match threshold, kept at 2000. Warm cap: the target-postcodes budget anchor. Answers were €1,800 (Kristian) and €2,100 (Claudia) max.
 max_warm_rent_eur = 2000
 max_cold_rent_eur = 2000
 # Matched against title+description. Listings with no description (e.g. municipal
 # inberlinwohnen cards) skip this check instead of failing it.
+# Near-miss band: a listing inside it on rent and/or size is shown under "Near misses" instead of
+# being rejected, so a good flat just over budget is not lost. Beyond the band it is rejected.
+# +15% rent: the Berlin market median for this size is about €2,150 warm, 7.5% over the 2000 cap,
+# and a 15% band (up to €2,300 warm) still sits inside the tier-C stretch budget noted above.
+near_miss_rent_pct = 0.15
+# -10% size: both questionnaire answers to question 40 allowed "up to 10% off"; 10% under 90 m² is 81 m².
+near_miss_size_pct = 0.10
 keywords_required = []
 # Preferences, not filters: fit-score awards KEYWORDS points for these (Altbau also matches pre-1949 build years, Balkon also Terrasse/Loggia).
 nice_to_have      = ["Altbau", "Balkon", "Keller"]

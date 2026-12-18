@@ -10,14 +10,14 @@ import { evaluatePrefs } from './prefs.ts';
 import { fitScore } from './fit-score.ts';
 import { footerLine, groupListings } from './report.ts';
 import { BROWSER_ONLY, SOURCES } from './sources/index.ts';
-import { MAX_DETAIL_FETCHES } from './sources/common.ts';
-import { searchUrls as kleinanzeigenUrls } from './sources/http-kleinanzeigen.ts';
+import { MAX_DETAIL_FETCHES, PARSE_ERROR_MIN_HTML } from './sources/common.ts';
+import { KA_MAX_PAGES, pageUrl, searchUrls as kleinanzeigenUrls, shouldFetchNextPage } from './sources/http-kleinanzeigen.ts';
 import { searchUrls as immoscoutUrls } from './sources/http-immoscout24.ts';
 import { SEARCH_URL as DEGEWO_URL } from './sources/http-degewo.ts';
 import { SEARCH_URL as GESOBAU_URL } from './sources/http-gesobau.ts';
 import { SEARCH_URL as WBM_URL } from './sources/http-wbm.ts';
 
-export { MAX_DETAIL_FETCHES };
+export { KA_MAX_PAGES, MAX_DETAIL_FETCHES, PARSE_ERROR_MIN_HTML, pageUrl, shouldFetchNextPage };
 
 const JSON_MODE = process.argv.includes('--json');
 const HEALTH_MODE = process.argv.includes('--health');
@@ -90,13 +90,14 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
       const src = await fetchListings(cfg, { fetchPage, now, log });
 
       if (src.cards === 0) {
+        const fetched = src.status === 'empty' || src.status === 'parse_error';
         const message = src.status === 'empty' ? null : (src.error ?? src.status);
         if (message) errors.push({ portal, message });
         footers.push(src.status === 'empty' ? footerLine(portal, 'empty', 0, []) : `${portal} ${src.status}: ${message}`);
         recordRun({
-          portal, tier: src.status === 'empty' ? 1 : 0, http_ok: src.status === 'empty' ? 1 : 0, html_length: src.html_length || null,
+          portal, tier: fetched ? 1 : 0, http_ok: fetched ? 1 : 0, html_length: src.html_length || null,
           cards_found: 0, new_count: 0, detail_ok: 0, detail_total: 0, field_presence: null, error: message,
-          channel: 'http', status: src.status, http_status: src.http_status, duration_ms: Date.now() - started,
+          channel: 'http', status: src.status, http_status: src.http_status, duration_ms: Date.now() - started, urls: src.urls,
         });
         continue;
       }
@@ -105,14 +106,14 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
       for (const rej of result.rejected) errors.push({ portal, message: `rejected ${rej.url ?? '?'}: ${rej.reason}` });
       if (src.detail_blocked) errors.push({ portal, message: `detail pages blocked: ${src.detail_blocked}` });
       allNew.push(...result.new);
-      const extra = ` [details: ${src.detail_ok} fetched, ${src.detail_failed} failed${src.detail_blocked ? ', blocked' : ''}${src.search_note ? `; ${src.search_note}` : ''}]`;
+      const extra = ` [pages: ${src.urls.length}, details: ${src.detail_ok} fetched, ${src.detail_failed} failed${src.detail_blocked ? ', blocked' : ''}${src.search_note ? `; ${src.search_note}` : ''}]`;
       footers.push(footerLine(portal, 'ok', src.cards, result.new) + extra);
       recordRun({
         portal, tier: 1, http_ok: 1, html_length: src.html_length, cards_found: src.cards,
         new_count: result.new.length, detail_ok: src.detail_ok, detail_total: src.detail_ok + src.detail_failed,
         field_presence: result.new.length > 0 ? JSON.stringify(computeFieldPresence(result.new)) : null,
         error: src.detail_blocked ? `detail pages blocked: ${src.detail_blocked}` : (src.search_note ?? null),
-        channel: 'http', status: 'ok', http_status: src.http_status, duration_ms: Date.now() - started,
+        channel: 'http', status: 'ok', http_status: src.http_status, duration_ms: Date.now() - started, urls: src.urls,
       });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

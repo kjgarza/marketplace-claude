@@ -341,16 +341,32 @@ describe("preferences: missing data and near misses", () => {
   test("unknown size or rooms is kept and flagged incomplete, not rejected", () => {
     expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1800 }, cfg.search)).toMatchObject({ status: "match", incomplete: true });
   });
-  test("≤10% over the rent cap, or under the size floor, is a near miss; both is a reject", () => {
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2150, sqm: 110, rooms: 3 }, cfg.search)).toMatchObject({ status: "near_miss", reason: "near_miss:rent" });
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 92, rooms: 3 }, cfg.search)).toMatchObject({ status: "near_miss", reason: "near_miss:size" });
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2150, sqm: 92, rooms: 3 }, cfg.search).status).toBe("reject");
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 2250, sqm: 110, rooms: 3 }, cfg.search).status).toBe("reject");
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 85, rooms: 3 }, cfg.search).status).toBe("reject");
+  test("inside the near-miss band on rent or size is a near miss; both at once is still a near miss", () => {
+    const at = (warm_rent: number, sqm: number, search = cfg.search) =>
+      evaluatePrefs({ ...base, district: "Schöneberg", warm_rent, sqm, rooms: 3 }, search);
+    expect(at(2150, 110)).toMatchObject({ status: "near_miss", reason: "near_miss:rent" });
+    expect(at(1900, 85)).toMatchObject({ status: "near_miss", reason: "near_miss:size" });
+    // Near on BOTH rent and size used to be a reject; it is now routed to near misses.
+    expect(at(2150, 85)).toMatchObject({ status: "near_miss", reason: "near_miss:rent+size" });
+    // The market-median example against the old 100 m² floor: 92 m² at €2,150 warm.
+    expect(at(2150, 92, { ...cfg.search, min_sqm: 100 })).toMatchObject({ status: "near_miss", reason: "near_miss:rent+size" });
+    expect(at(2150, 92)).toMatchObject({ status: "near_miss", reason: "near_miss:rent" });
+    // Beyond the band stays a hard reject.
+    expect(at(2350, 110)).toMatchObject({ status: "reject", reason: "rent" });
+    expect(at(1900, 75)).toMatchObject({ status: "reject", reason: "size" });
+    expect(at(2350, 85).status).toBe("reject");
   });
-  test("questionnaire criteria: 3 to 4 rooms", () => {
+  test("hard rejects stay hard even when rent and size are fine", () => {
+    const l = { ...base, district: "Schöneberg", warm_rent: 1900, sqm: 110, rooms: 3 };
+    expect(evaluatePrefs({ ...l, title: "Tauschwohnung Schöneberg" }, cfg.search).status).toBe("reject");
+    expect(evaluatePrefs({ ...l, district: "Spandau" }, cfg.search)).toMatchObject({ status: "reject", reason: "district" });
+  });
+  test("room check: at least 3 rooms, no upper cap (165 m², 5 rooms at €2,124 cold is not rejected)", () => {
+    expect(cfg.search.max_rooms).toBeUndefined();
     expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 110, rooms: 2 }, cfg.search)).toMatchObject({ status: "reject", reason: "rooms" });
-    expect(evaluatePrefs({ ...base, district: "Schöneberg", warm_rent: 1900, sqm: 110, rooms: 5 }, cfg.search)).toMatchObject({ status: "reject", reason: "rooms" });
+    const big = evaluatePrefs({ ...base, district: "Schöneberg", cold_rent: 2124, sqm: 165, rooms: 5 }, cfg.search);
+    expect(big.reason).not.toBe("rooms");
+    expect(big.status).toBe("near_miss"); // €2,124 cold is 6% over the cap: near miss, not a reject
   });
   test("near misses are grouped separately and stay pending", () => {
     useTempDb();

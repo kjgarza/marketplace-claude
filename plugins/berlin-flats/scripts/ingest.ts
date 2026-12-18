@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import type { IngestResult, Listing, PluginConfig, RawListing } from "./types.ts";
 import { canonicalExternalId } from "./ids.ts";
-import { classifyCategory, detectWbs, extractFromText } from "./extract.ts";
+import { categoryOptions, classifyCategory, detectWbs, extractFromText } from "./extract.ts";
 import { cleanDistrict, extractAddressPostcode, extractPostcode, normalizePostcode } from "./districts.ts";
 import { evaluatePrefs } from "./prefs.ts";
 import { scamScore } from "./scam-score.ts";
@@ -94,7 +94,7 @@ function reevaluate(portal: string, externalId: string, r: RawListing, cfg: Plug
   const row = db.query("SELECT * FROM listings WHERE portal=$p AND external_id=$e").get({ $p: portal, $e: externalId }) as Listing | null;
   if (!row || row.verdict !== "pending" || row.verdict_at) return;
   const listing: Listing = { ...row, description: r.description ?? null, title: row.title ?? r.title };
-  const category = classifyCategory(listing.title, r.description);
+  const category = classifyCategory(listing.title, r.description, categoryOptions(cfg.profile));
   const j = judge(listing, category, r, "pending", cfg);
   db.query("UPDATE listings SET verdict=$v, reject_reason=$reason, category=$c, completeness=$comp WHERE id=$id")
     .run({ $v: j.verdict, $reason: j.reject_reason, $c: category, $comp: j.incomplete ? "incomplete" : "complete", $id: row.id } as never);
@@ -146,7 +146,7 @@ export function ingestListings(
     }
 
     const listing: Listing = { portal, external_id, url: r.url, ...fields, description: r.description ?? null };
-    const category = classifyCategory(r.title, r.description);
+    const category = classifyCategory(r.title, r.description, categoryOptions(cfg.profile));
     const scam = scamScore(listing);
     listing.scam_score = scam.score;
     const base = scam.verdict === "block" ? "block" : scam.verdict === "review" ? "review" : "pending";

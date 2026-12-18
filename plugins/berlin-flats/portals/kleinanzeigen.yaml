@@ -56,8 +56,12 @@ strategy:
     chrome: 10
     playwright_stealth: 5
 
+# UNUSED by the code. hunt.ts builds only `/s-wohnung-mieten/<district>/[seite:N/]c203l<id>` URLs
+# (page 1, then `/seite:N/` up to KA_MAX_PAGES) and filters client-side. The price, rooms, size,
+# sorting and radius forms below are disallowed by robots.txt (`/*/preis:*`, `/*/sortierung:*`,
+# `/*.qm_d*`, `/*.zimmer_d*`, radius), so they must never be sent. Kept as a record of what exists.
 query_grammar:
-  search_url_template: "https://www.kleinanzeigen.de/s-wohnungen/k0?locationId={location_id}&categoryId=203&sortingField=SORTING_DATE&sortingOrder=DESCENDING&maxPrice={max_rent}&minRooms={min_rooms}"
+  search_url_template: "https://www.kleinanzeigen.de/s-wohnung-mieten/{district_slug}/[seite:{page}/]c203l{location_id}"  # the only form the code builds
   search_url_template_broken: "https://www.kleinanzeigen.de/s-wohnung-mieten/berlin/c203l{location_id}r{radius}+anzeige:angebote+preis::{max_rent}+zimmer:{min_rooms}:{max_rooms}/k0 (path-based filters now treated as search terms — returns 0 results)"
   district_encoding: city_location_id
   district_map:

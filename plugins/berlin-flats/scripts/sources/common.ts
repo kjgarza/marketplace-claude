@@ -2,9 +2,10 @@
 // walls are handled by the injected fetchPage), the card filter that saves detail fetches, and
 // the detail budget. A source supplies URLs and parsers; this file does the walking.
 import type { CheerioAPI } from "cheerio";
-import type { Listing, PluginConfig, RawListing, ScrapeResult } from "../types.ts";
-import { isSeen, listDetailCandidates, markGone } from "../db.ts";
-import { classifyCategory, detectWbs } from "../extract.ts";
+import type { Listing, PluginConfig, RawListing, RunUrlRecord, ScrapeResult } from "../types.ts";
+import { getLastSuccessfulRunAt, isSeen, listDetailCandidates, markGone } from "../db.ts";
+import { categoryOptions, classifyCategory, detectWbs } from "../extract.ts";
+import { matchDistrict } from "../districts.ts";
 import { evaluatePrefs } from "../prefs.ts";
 import { parseFloatDe } from "../parse-listing.ts";
 
@@ -18,7 +19,11 @@ export const MAX_DETAIL_FETCHES = 10;
  */
 export const MAX_SEARCH_PAGES = 12;
 
-export type RunStatus = "ok" | "empty" | "blocked" | "error";
+/** A page this large with zero parsed cards means the card markup changed, not that the search is empty. */
+// A normal Kleinanzeigen search page is ~800 KB (probe 2026-12-18); an empty-result page is a few tens of KB.
+export const PARSE_ERROR_MIN_HTML = 200_000;
+
+export type RunStatus = "ok" | "empty" | "blocked" | "error" | "parse_error";
 
 /** A parsed card or detail page. `wbs`: true = required, false = stated not required, null/absent = unknown. */
 export type Parsed = Listing & { wbs?: boolean | null; available_from?: string | null };
@@ -44,6 +49,8 @@ export interface SourceResult {
   /** Search pages fetched; `search_note` explains a search that stopped early. */
   search_pages: number;
   search_note: string | null;
+  /** One record per search page fetched (`run_urls`). */
+  urls: RunUrlRecord[];
   /** Why no cards: the search error, or null when the page simply listed nothing. */
   error: string | null;
 }
@@ -53,9 +60,16 @@ export interface HttpSourceSpec {
   searchUrls(cfg: PluginConfig): string[];
   parseCards(html: string, now: Date): Parsed[];
   parseDetail(html: string, url: string, now: Date): Parsed;
-  /** URL of the page after `page` (1-based), taken from the page itself. Absent: one page per start URL. */
-  nextPageUrl?(html: string, currentUrl: string, page: number): string | null;
+  /**
+   * URL of the page after `page` (1-based): taken from the page itself, or composed from `ctx`
+   * (the start URL, this page's cards and the previous successful run). Absent: one page per start URL.
+   */
+  nextPageUrl?(html: string, currentUrl: string, page: number, ctx: { startUrl: string; cards: Parsed[]; since: Date | null }): string | null;
   maxSearchPages?: number;
+  /** In-area result count printed on the page, logged next to spillover counts (ImmoScout24). */
+  areaCount?(html: string): number | null;
+  /** Zero cards from a page of at least this many bytes is a `parse_error`, not `empty`. Absent: never. */
+  parseErrorMinHtml?: number;
 }
 
 // ---- parsing helpers shared by the municipal parsers ----
@@ -147,7 +161,7 @@ function mergeDetail(card: Parsed, detail: Parsed): Parsed {
 
 /** True when card data alone already rules the listing out: it needs no detail page. */
 function rejectedByCard(card: Parsed, cfg: PluginConfig): boolean {
-  if (classifyCategory(card.title, card.description) !== "flat") return true;
+  if (classifyCategory(card.title, card.description, categoryOptions(cfg.profile)) !== "flat") return true;
   const wbs = card.wbs ?? detectWbs(card.title, card.description);
   if (wbs && cfg.profile.wbs !== true) return true;
   return evaluatePrefs(card, cfg.search).status === "reject";
@@ -159,6 +173,7 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
   const log = deps.log ?? (() => {});
   const { portal } = spec;
   const maxPages = spec.maxSearchPages ?? 1;
+  const since = getLastSuccessfulRunAt(portal);
 
   // 1. Search pages: follow the page's own pagination links, paced by the client. Stop at the first wall.
   const byId = new Map<string, Parsed>();
@@ -167,11 +182,13 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
   let lastStatus: number | null = null;
   let htmlLength = 0;
   let searchError: string | null = null;
+  let maxPageLength = 0;
+  const urlRuns: RunUrlRecord[] = [];
   let searchPages = 0;
   let searchNote: string | null = null;
   let walled = false;
-  for (const startUrl of spec.searchUrls(cfg)) {
-    let url: string | null = startUrl;
+  for (const currentStart of spec.searchUrls(cfg)) {
+    let url: string | null = currentStart;
     for (let page = 1; url && page <= maxPages; page++) {
       if (visited.has(url)) break;
       visited.add(url);
@@ -181,16 +198,35 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
       lastStatus = res.status;
       if (res.state !== "ok" || !res.html) {
         searchError = res.error ?? res.state;
+        urlRuns.push({ url, page, cards: 0, new: 0, already_seen: 0 });
         if (page > 1) searchNote = `search stopped after ${searchPages} pages: ${searchError}`;
         if (res.state === "blocked") walled = true;
         break;
       }
       searchPages++;
       htmlLength += res.html.length;
-      for (const card of spec.parseCards(res.html, now)) {
-        if (card.external_id && !byId.has(card.external_id)) byId.set(card.external_id, card);
+      maxPageLength = Math.max(maxPageLength, res.html.length);
+      const pageCards = spec.parseCards(res.html, now);
+      const unseen = pageCards.filter((c) => !isSeen(portal, c.external_id)).length;
+      urlRuns.push({ url, page, cards: pageCards.length, new: unseen, already_seen: pageCards.length - unseen });
+      const areaCount = spec.areaCount ? spec.areaCount(res.html) : null;
+      // "Weitere Treffer in angrenzenden Regionen" cards are outside the searched area: they stay only when
+      // their own district is a configured one. One expose ID is kept once per run, in-area copy preferred.
+      let spill = 0, spillDropped = 0;
+      for (const card of pageCards) {
+        if (!card.external_id) continue;
+        if (card.spillover) {
+          spill++;
+          if (matchDistrict(cfg.search.districts, card) !== "match") { spillDropped++; continue; }
+        }
+        const prev = byId.get(card.external_id);
+        if (!prev || (prev.spillover && !card.spillover)) byId.set(card.external_id, card);
       }
-      url = spec.nextPageUrl ? spec.nextPageUrl(res.html, url, page) : null;
+      if (areaCount !== null || spill > 0) {
+        log(`[hunt] page: ${pageCards.length} cards, in-area count ${areaCount ?? "?"}, spillover ${spill} (${spillDropped} dropped)`);
+      }
+      const startUrl: string = currentStart;
+      url = spec.nextPageUrl ? spec.nextPageUrl(res.html, url, page, { startUrl, cards: pageCards, since }) : null;
       if (url && page === maxPages) searchNote = `search capped at ${maxPages} pages`;
     }
     if (walled) break;
@@ -199,7 +235,7 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
 
   const base: SourceResult = {
     raw: [], status: "empty", http_status: lastStatus, ms: 0, cards: cards.length, html_length: htmlLength,
-    detail_ok: 0, detail_failed: 0, detail_blocked: null, search_pages: searchPages, search_note: searchNote, error: null,
+    detail_ok: 0, detail_failed: 0, detail_blocked: null, search_pages: searchPages, search_note: searchNote, error: null, urls: urlRuns,
   };
   const finish = (r: SourceResult): SourceResult => ({ ...r, ms: Date.now() - started });
 
@@ -207,8 +243,12 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
     let status: RunStatus;
     if (states.includes("blocked")) status = "blocked";
     else if (states.includes("error") && !states.includes("ok")) status = "error";
+    else if (spec.parseErrorMinHtml !== undefined && maxPageLength > spec.parseErrorMinHtml) status = "parse_error";
     else status = "empty";
-    return finish({ ...base, status, error: status === "empty" ? null : (searchError ?? status) });
+    const error = status === "empty" ? null
+      : status === "parse_error" ? `fetched a ${maxPageLength}-byte page but parsed 0 cards: the card markup probably changed`
+      : (searchError ?? status);
+    return finish({ ...base, status, error });
   }
 
   // 2. Detail pages: new cards first, then listings still waiting from earlier runs.
