@@ -160,9 +160,10 @@ and de-duplication apply; a second run yields 0 new. It never logs in, clicks or
 portal that shows a bot check, CAPTCHA or login wall (the footer says so). The Chrome tools
 `computer`, `form_input` and `file_upload` are not allowed in the command.
 
-- Immowelt ignores price, size and rooms URL parameters, so its pages are unfiltered and the
-  configured filters are applied at ingest.
-- inberlinwohnen has no district filter in its URL: one city-wide page, newest first.
+- Immowelt pages use its `/classified-search` URL with the configured rent cap, minimum size and
+  rooms (rent and size widened by the near-miss bands), newest first. Ingest applies the exact limits.
+- inberlinwohnen has no district filter in its URL: one city-wide page, newest first. `?page=2`
+  works, but the hunt reads page 1 only.
 - `--details` opens up to 5 of the highest ranked `incomplete` listings to read size and rooms
   from the detail page.
 

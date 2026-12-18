@@ -6,7 +6,7 @@ import { getDb, resetDbForTests } from "../db.ts";
 import { ingestDetailText, ingestListings } from "../ingest.ts";
 import { loadConfig } from "../config.ts";
 import { canonicalExternalId } from "../ids.ts";
-import { BROWSER_PORTALS, buildPlan, recipePath } from "../browser-plan.ts";
+import { BROWSER_PORTALS, buildPlan, immoweltUrl, recipePath } from "../browser-plan.ts";
 import { cleanCardLocation } from "../districts.ts";
 import type { PluginConfig, RawListing } from "../types.ts";
 
@@ -45,7 +45,7 @@ describe("browser-plan URL building", () => {
   test("all six configured districts get an ImmoScout24 and an Immowelt entry; inberlinwohnen is one city-wide page", () => {
     const plan = buildPlan(cfg);
     expect(plan.filter((e) => e.portal === "immoscout24")).toHaveLength(cfg.search.districts!.length);
-    expect(plan.filter((e) => e.portal === "immowelt").map((e) => e.url)).toContain("https://www.immowelt.de/suche/berlin-schoeneberg/wohnungen/mieten");
+    expect(plan.filter((e) => e.portal === "immowelt").map((e) => e.url)).toContain("https://www.immowelt.de/classified-search?distributionTypes=Rent&estateTypes=Apartment&locations=NBH2DE91302112&priceMax=2300&spaceMin=81&numberOfRoomsMin=3&order=DateDesc");
     expect(plan.filter((e) => e.portal === "inberlinwohnen")).toEqual([
       { portal: "inberlinwohnen", district: null, url: "https://www.inberlinwohnen.de/wohnungsfinder/", recipe: recipePath("inberlinwohnen") },
     ]);
@@ -212,6 +212,9 @@ describe("card location text (strings from the live Chrome acceptance run, 2026-
       ["3. Geschoss Schöneberg", "Schöneberg"],
       ["5 Geschosse Charlottenburg", "Charlottenburg"],
       ["frei ab sofort Charlottenburg", "Charlottenburg"],
+      ["110 m² Charlottenburg", "Charlottenburg"],       // Immowelt classified-search: size, no floor
+      ["4 Geschosse Wilmersdorf", "Wilmersdorf"],
+      ["3,5 Zimmer · 98 m² Prenzlauer Berg", "Prenzlauer Berg"],
       ["Geschoss 3/4, frei ab 01.02.2027 Friedrichshain", "Friedrichshain"],
       ["Charlottenburg-Wilmersdorf", "Charlottenburg-Wilmersdorf"],
     ];
@@ -225,5 +228,44 @@ describe("card location text (strings from the live Chrome acceptance run, 2026-
     const base = fixture("immowelt")[0];
     const chrome = ingestListings([{ ...base, external_id: "loc-1", url: "https://www.immowelt.de/expose/loc-1", district: "A+ Kreuzberg" }], { channel: "chrome", portal: "immowelt" }, cfg);
     expect(chrome.new[0].district).toBe("Kreuzberg");
+  });
+});
+
+describe("Immowelt search URL (parameters verified live, 2026-12-18)", () => {
+  test("rent and size are widened by the near-miss bands; rooms, location and newest-first are set", () => {
+    const url = new URL(immoweltUrl({ ...cfg.search, max_cold_rent_eur: 2000, max_warm_rent_eur: 2000, min_sqm: 90, min_rooms: 3, near_miss_rent_pct: 0.15, near_miss_size_pct: 0.1 }, "Kreuzberg")!);
+    expect(url.origin + url.pathname).toBe("https://www.immowelt.de/classified-search");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      distributionTypes: "Rent", estateTypes: "Apartment", locations: "NBH2DE91302090",
+      priceMax: "2300", spaceMin: "81", numberOfRoomsMin: "3", order: "DateDesc",
+    });
+  });
+
+  test("an unset limit is left out, the cold cap wins over the warm cap, and an unknown district gets no URL", () => {
+    const url = new URL(immoweltUrl({ ...cfg.search, max_cold_rent_eur: undefined, max_warm_rent_eur: 1000, min_sqm: 0, min_rooms: 0, near_miss_rent_pct: 0 }, "Wilmersdorf")!);
+    expect(url.searchParams.get("priceMax")).toBe("1000");
+    expect(url.searchParams.has("spaceMin")).toBe(false);
+    expect(url.searchParams.has("numberOfRoomsMin")).toBe(false);
+    expect(new URL(immoweltUrl({ ...cfg.search, max_cold_rent_eur: 1500, max_warm_rent_eur: 1800, near_miss_rent_pct: 0 }, "Wilmersdorf")!).searchParams.get("priceMax")).toBe("1500");
+    expect(immoweltUrl(cfg.search, "Atlantis")).toBeNull();
+  });
+});
+
+describe("stored URL refresh", () => {
+  test("a changed path replaces the stored URL and counts as updated; a changed query alone does not", () => {
+    useTempDb();
+    const base = fixture("inberlinwohnen")[0];
+    // The live run stored this degewo path with a redaction marker in it.
+    const mangled = { ...base, external_id: "25654", url: "https://www.degewo.de/de/properties/W1400-[card number redacted].html" };
+    const real = { ...mangled, url: "https://www.degewo.de/de/properties/W1400-40858-0150-0502.html" };
+    ingestListings([mangled], { channel: "chrome", portal: "inberlinwohnen" }, cfg);
+    const second = ingestListings([real], { channel: "chrome", portal: "inberlinwohnen" }, cfg);
+    expect(second.updated).toBe(1);
+    const stored = () => (getDb().query("SELECT url FROM listings WHERE portal='inberlinwohnen' AND external_id='25654'").get() as { url: string }).url;
+    expect(stored()).toBe(real.url);
+    const third = ingestListings([{ ...real, url: real.url + "?t=ibw" }], { channel: "chrome", portal: "inberlinwohnen" }, cfg);
+    expect(third.updated).toBe(0);
+    expect(third.duplicates).toBe(1);
+    expect(stored()).toBe(real.url);
   });
 });

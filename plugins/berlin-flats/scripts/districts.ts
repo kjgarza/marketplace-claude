@@ -68,7 +68,7 @@ export function cleanCardLocation(raw: string | null | undefined): string | null
   if (!raw) return null;
   let s = raw.split(",").pop()!.trim();
   // Greedy prefix: strips through the last floor or availability token on the card.
-  s = s.replace(/^.*(?:Geschoss\s*(?:EG|UG|DG|-?\d+)\s*\/\s*\d+|\d+\.\s*Geschoss|\d+\s*Geschosse|frei ab (?:sofort|\d{1,2}\.\d{1,2}\.\d{2,4}))\s*/i, "");
+  s = s.replace(/^.*(?:Geschoss\s*(?:EG|UG|DG|-?\d+)\s*\/\s*\d+|\d+\.\s*Geschoss|\d+\s*Geschosse|frei ab (?:sofort|\d{1,2}\.\d{1,2}\.\d{2,4})|\d+(?:,\d+)?\s*(?:m²|Zimmer))\s*/i, "");
   s = s.replace(/^(?:[A-H]\+{0,3}|EG)\s+/, "");
   return s.trim() || null;
 }

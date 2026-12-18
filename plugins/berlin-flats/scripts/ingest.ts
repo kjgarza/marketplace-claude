@@ -46,6 +46,11 @@ function hostAllowed(portal: string, url: string): boolean {
 
 const NUMERIC_FIELDS = ["cold_rent", "warm_rent", "sqm", "rooms"] as const;
 
+/** Origin + path of a URL, so a changed tracking query is not a new address. */
+function urlPath(u: unknown): string {
+  try { const x = new URL(String(u)); return x.origin + x.pathname; } catch { return String(u ?? ""); }
+}
+
 function validate(r: RawListing, portal: string): string | null {
   if (!r || typeof r !== "object") return "not an object";
   if (!r.url || !String(r.url).trim()) return "empty url";
@@ -149,7 +154,14 @@ export function ingestListings(
         markDetailFetched(portal, external_id, r.description, ts, { available_from: r.available_from });
         reevaluate(portal, external_id, r, cfg);
       }
-      if (filled || detailed) result.updated++;
+      // A listing keeps its id but its stored URL can be stale or was mangled on the way in
+      // (a tool's output redaction once replaced part of a degewo path). The newest valid URL wins;
+      // only origin + path count, so a changing tracking query does not churn rows every run.
+      const relinked = urlPath(existing.url) !== urlPath(r.url);
+      if (relinked) {
+        getDb().query("UPDATE listings SET url=$u WHERE portal=$p AND external_id=$e").run({ $u: r.url, $p: portal, $e: external_id } as never);
+      }
+      if (filled || detailed || relinked) result.updated++;
       else result.duplicates++;
       continue;
     }
