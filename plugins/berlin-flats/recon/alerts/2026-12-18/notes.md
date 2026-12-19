@@ -144,3 +144,12 @@
   - ImmoScout24 saved: list returned 2, index 0 is the drawn search, opened in the same tab, 20 rows, all cold rent.
   - Error path: `__bfOpen = 99` returned `status error`, no navigation.
   - The mirror groups postcodes in config order and the alerts by tier, so labels differ but the same 23 postcodes are covered.
+
+## ImmoScout24 mirror tier shipped (2026-12-19, berlin-flats 0.14.0)
+
+- **Shipped:** `scripts/is24-shape.ts` (`encodeShape`, `immoscoutMirrorUrl`), vendored outlines `scripts/data/berlin-postcodes.json` (193 postcodes, 83 KB), `scripts/data/build-postcodes.ts`, `scripts/data/SOURCES.md`. ImmoScout24 tiers are now saved, mirror, built; unmapped postcodes are reported like Immowelt's.
+- **Data source: the official dataset**, downloaded from Berlin's WFS (record e866ac77-5d1b-33a4-b8e9-b1d20692a72b, CC BY 3.0 DE, attribution in `scripts/data/SOURCES.md` and the README). The TSB file was not used.
+- **Official vs TSB:** the official outlines for the 19 alert postcodes do not reproduce the saved alert's shape. Official: 274 points, 1,724 characters. TSB: 271 points, 1,704 characters (the reference). The tests pin the official numbers and check by decoding that 19 rings start within 0.01° of each postcode's first point.
+- **23-postcode shape (current config): 2,220 characters; the full mirror URL is 2,360.** Filters from config: `numberofrooms=3.0-&price=-2300.0&livingspace=81.0-&pricetype=rentpermonth`, matching the saved alert.
+- **Tests:** `bun test` 265 pass, 0 fail; `bun tsc --noEmit` clean.
+- **Live check (own tab, read-only, mirror URL taken from `browser-plan.ts` output):** page title "465 Wohnungen mieten im gezeichneten Suchgebiet in Berlin Friedrichshain-Kreuzberg - ImmoScout24". Recipe `immoscout24.js` unmodified: `{"portal":"immoscout24","status":"ok","reason":null,"count":21}`; 21 rows, 21 with cold_rent, max cold rent 2300, min sqm 82, 0 spillover. The URL loads and the filters hold. The title names only the first area's district, and the 465 hits were not compared with the saved alert's count.

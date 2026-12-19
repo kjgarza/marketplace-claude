@@ -273,10 +273,10 @@ describe("stored URL refresh", () => {
 });
 
 describe("tiered plan: saved searches first, then the mirror, then the built URLs (issue #66)", () => {
-  test("Immowelt: saved, mirror, built; ImmoScout24: saved, built; inberlinwohnen: built only", () => {
+  test("Immowelt: saved, mirror, built; ImmoScout24: saved, mirror, built; inberlinwohnen: built only", () => {
     const plan = buildTieredPlan(cfg);
     const tiers = Object.fromEntries(plan.map((p) => [p.portal, p.tiers.map((t) => t.tier)]));
-    expect(tiers).toEqual({ immoscout24: ["saved", "built"], immowelt: ["saved", "mirror", "built"], inberlinwohnen: ["built"] });
+    expect(tiers).toEqual({ immoscout24: ["saved", "mirror", "built"], immowelt: ["saved", "mirror", "built"], inberlinwohnen: ["built"] });
     const iw = plan.find((p) => p.portal === "immowelt")!;
     expect(iw.tiers[0]).toEqual({ tier: "saved", page: "https://www.immowelt.de/nutzerportal/gespeicherte-suchen", open_recipe: savedOpenRecipePath("immowelt") });
     const is = plan.find((p) => p.portal === "immoscout24")!;

@@ -4,7 +4,8 @@
 //   1. saved   the portal's own saved searches (alerts). An opener recipe, run on the portal's
 //              saved-search page, lists them (labels only) and opens search n itself, in the page:
 //              the search URL never leaves the page, so the extension's URL redaction stays intact.
-//   2. mirror  the same searches rebuilt from config postcodes (Immowelt: postcode -> location id).
+//   2. mirror  the same searches rebuilt from config postcodes (Immowelt: postcode -> location id;
+//              ImmoScout24: one drawn-area search from vendored postcode outlines, is24-shape.ts).
 //   3. built   one search per configured district (the pre-#66 plan).
 //
 // A tier is used when it yields at least one page with status "ok"; otherwise the next tier runs.
@@ -21,6 +22,7 @@ import { dirname, join } from "node:path";
 import type { PluginConfig, SearchCriteria } from "./types.ts";
 import { DEFAULT_NEAR_MISS_RENT_PCT, DEFAULT_NEAR_MISS_SIZE_PCT } from "./prefs.ts";
 import { searchUrls as immoscoutUrls } from "./sources/http-immoscout24.ts";
+import { immoscoutMirrorUrl } from "./is24-shape.ts";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
@@ -165,7 +167,11 @@ export function buildTieredPlan(cfg: PluginConfig, only: string[] = []): PortalP
     const page = SAVED_SEARCH_PAGES[portal];
     if (page) tiers.push({ tier: "saved", page, open_recipe: savedOpenRecipePath(portal) });
     let unmapped: string[] | undefined;
-    if (portal === "immowelt") {
+    if (portal === "immoscout24") {
+      const m = immoscoutMirrorUrl(cfg.search);
+      unmapped = m.unmapped;
+      if (m.url) tiers.push({ tier: "mirror", entries: [{ portal, district: m.label, url: m.url, recipe: recipePath(portal) }] });
+    } else if (portal === "immowelt") {
       const m = immoweltMirrorUrls(cfg.search);
       unmapped = m.unmapped;
       if (m.urls.length) tiers.push({ tier: "mirror", entries: m.urls.map((u) => ({ portal, district: u.label, url: u.url, recipe: recipePath(portal) })) });

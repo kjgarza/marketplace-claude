@@ -23,7 +23,7 @@ Pass only portal names from the arguments (`immoscout24`, `immowelt`, `inberlinw
 The plan lists, per portal, its extraction `recipe` and its **tiers in order**:
 
 1. `saved`: the user's saved searches (the portal's alerts), opened from the saved-search `page` with the `open_recipe`. These hold the exact postcode lists and filters the user set up, so they come first.
-2. `mirror` (Immowelt): the same searches rebuilt from the config postcodes, as `entries` with URLs.
+2. `mirror` (Immowelt and ImmoScout24): the same searches rebuilt from the config postcodes, as `entries` with URLs. Immowelt: searches of up to 6 postcodes. ImmoScout24: one drawn-area search over all mapped postcodes.
 3. `built`: one search per configured district, as `entries` with URLs.
 
 Per portal, try the tiers in order and **stop at the first tier that yields at least one page with status `ok`**. Fall through to the next tier when the tier is blocked, has no saved searches, or all its pages are `empty`. Report which tier each portal used and why earlier tiers were skipped. If `unmapped_postcodes` is listed, name those postcodes: the mirror tier does not cover them.
