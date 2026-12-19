@@ -80,3 +80,18 @@
 - P4: when logged in to ImmoScout24: open "Suche speichern" and read the dialog; also try "Suchgebiet auf Karte zeichnen". Gmail: `from:immobilienscout24.de -subject:Verifizierungscode`.
 - P5: Gmail `from:kleinanzeigen.de` after a deliberate saved search (needs the user's go-ahead).
 - P6: check degewo/WBM/inberlinwohnen logged-in areas; probe the GESOBAU Immomio Suchprofil.
+
+## P4 / P7 rerun, logged in to ImmoScout24 (2026-12-19): YES, by district, not by postcode
+
+- **Answer:** ImmoScout24 can hold one saved search like the Immowelt ones, with several districts, the price cap, minimum m² and room count, and an email alert in real time. It cannot take a postcode list: a postcode becomes a 5 km radius and replaces every other location chip.
+- Method: Chrome, logged in. Base search `/Suche/de/berlin/berlin/wohnung-mieten?numberofrooms=3.0-&livingspace=81.0-&price=-2300.0` (2,307 hits).
+- Raw evidence:
+  - Locations stack as chips: "Schöneberg (Berlin)" (54 hits), then "Kreuzberg (Berlin)" added next to it (127 hits). URL: `/Suche/de/berlin/berlin/wohnung-mieten?numberofrooms=3.0-&price=-2300.0&livingspace=81.0-&pricetype=rentpermonth&geocodes=110000000202,110000000701`. The district ids are comma-separated `geocodes`.
+  - Adding "10961 Berlin" on top of the two districts replaced both chips with "Umkreis von 5 km von 10961 Berlin" (530 hits). Same as the 2026-12-18 run: postcode means one radius location.
+  - "Suche speichern" saves at once, with no dialog: the page showed "Suche gespeichert", with a notice that new listings are emailed, and the URL gained `saveSearchId=203540396`. This created a real saved search on the account (see Limits). A "Suchen+" upsell for automatic contact followed; declined ("Nein, danke").
+  - Saved searches page: `/savedsearch/myscout/manage`. "Suchaufträge (1)": "Mietwohnungen in Schöneberg, Kreuzberg, ab 3 Zimmer, bis ...", tags `Schöneberg`, `Kreuzberg`, `ab 3 Zimmer`, `bis 2.300 € Kaltmiete`, `ab 81 m²`; "Benachrichtigungen: in Echtzeit via E-Mail" (toggle on). Frequency options: "in Echtzeit" or "1× täglich". Read, not changed.
+  - P7: the saved search's "127 Ergebnisse anzeigen" button opens `...&geocodes=110000000701,110000000202&saveSearchId=203540396&enteredFrom=saved_search`, the full filter URL. It is a button, not an `href`, so reading it needs a click, not a DOM read.
+- Not tested: the most districts one search can hold, a drawn polygon ("Suchgebiet auf Karte zeichnen") as a postcode stand-in, and the alert email format (sender expected `myscout@immobilienscout24.de`; nothing arrived yet).
+- Implication: map each Immowelt postcode list to its Ortsteile (Kreuzberg = 110000000202, Schöneberg = 110000000701) and save one ImmoScout24 search per list. Ortsteile are larger than postcodes, so the alerts will include extra listings and the hunt keeps its postcode filter.
+- Limits: one saved search created on the ImmoScout24 account (id 203540396, Schöneberg + Kreuzberg, up to €2,300, at least 81 m², at least 3 rooms, real-time email). The save button had no confirm step, so the probe that meant to open the dialog created it. Delete it on `/savedsearch/myscout/manage` (bin icon) if unwanted. Nothing else changed.
+- Next probe: Gmail `from:immobilienscout24.de -subject:Verifizierungscode newer_than:7d` for the first real alert mail (format, link wrapping, filter fidelity).
