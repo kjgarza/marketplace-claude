@@ -114,3 +114,13 @@
 - Implication: one ImmoScout24 search can mirror the full postcode list, better than the six-Ortsteil `geocodes` plan and without Immowelt's 6-postcode limit. Expect about 20% out-of-area results; ingest's postcode filter stays the final check. The shape URL can feed `hunt-browser` directly, without a saved search.
 - Limits: read-only in this run. Nothing saved or changed on the account (the saved search from the P4 rerun, id 203540396, is still there). In-page GETs only: about 25 search-page fetches, 1.5 s apart.
 - Next probe (needs a go-ahead): click "Suche speichern" on the 19-postcode shape URL, then read `/savedsearch/myscout/manage` to see whether the shape and filters survive in the saved search and its results button.
+
+## P4c Save the 19-postcode drawn search as an alert (2026-12-19, user go-ahead): YES
+
+- **Answer:** the drawn search saves as an ImmoScout24 alert with all 19 areas and the filters, sending email in real time. It matches the Immowelt setup in one saved search instead of four.
+- Raw evidence:
+  - "Suche speichern" on the 19-area shape URL (tolerance 0.001°, 1,704-char shape): "Suche gespeichert", URL gained `saveSearchId=203540824`. "Suchen+" upsell declined.
+  - `/savedsearch/myscout/manage`: "Suchaufträge (2)". New entry "Mietwohnungen in gezeichnetes Suchgebiet in Berlin Friedr...", tags `gezeichnetes Suchgebiet in Berlin Friedrichshain-Kreuzberg`, `ab 3 Zimmer`, `bis 2.300 € Kaltmiete`, `ab 81 m²`; "Benachrichtigungen: in Echtzeit via E-Mail"; "340 Ergebnisse anzeigen".
+  - Its results button opens `/Suche/shape/wohnung-mieten?shape=…&numberofrooms=3.0-&price=-2300.0&livingspace=81.0-&pricetype=rentpermonth&saveSearchId=203540824&enteredFrom=saved_search`. Decoded in the page: shape length 1,704, 19 `;`-separated areas, the same as built. Title "340 Wohnungen …".
+- Account state now: two ImmoScout24 saved searches, both real-time email: 203540396 (Schöneberg + Kreuzberg districts, from the P4 rerun) and 203540824 (19 drawn postcode areas). The district one now duplicates part of the drawn one; delete it if the drawn one is kept.
+- Next: P1-style check for ImmoScout24 once mail arrives: Gmail `from:immobilienscout24.de -subject:Verifizierungscode newer_than:7d`. Read the format, the link wrapping, and whether out-of-area listings (about 20% in the P4b sample) also appear in the alert mail.
