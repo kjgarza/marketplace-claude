@@ -6,6 +6,12 @@
 //   bun scripts/browser-plan.ts                       # all portals in [portals].browser (JSON)
 //   bun scripts/browser-plan.ts immoscout24 immowelt  # only these
 //   bun scripts/browser-plan.ts --text                # one "portal | district | url | recipe" line each
+//   bun scripts/browser-plan.ts --built               # ignore stored saved searches
+//
+// A portal with saved searches stored by saved-searches.ts (its own alerts, issue #66) is swept from
+// those URLs instead: they carry the postcode lists the portal accepts, so postcodes outside the six
+// mapped Ortsteile (Wedding, Treptow, Friedenau) are covered too. `district` then holds the saved
+// search's label. Ingest still applies the config filters to every row.
 //
 // Claude never composes these URLs; it navigates to them as printed.
 import { fileURLToPath } from "node:url";
@@ -13,13 +19,14 @@ import { dirname, join } from "node:path";
 import type { PluginConfig, SearchCriteria } from "./types.ts";
 import { DEFAULT_NEAR_MISS_RENT_PCT, DEFAULT_NEAR_MISS_SIZE_PCT } from "./prefs.ts";
 import { searchUrls as immoscoutUrls } from "./sources/http-immoscout24.ts";
+import type { SavedSearchStore } from "./saved-searches.ts";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
 export const BROWSER_PORTALS = ["immoscout24", "immowelt", "inberlinwohnen"] as const;
 export type BrowserPortal = (typeof BROWSER_PORTALS)[number];
 
-export interface PlanEntry { portal: BrowserPortal; district: string | null; url: string; recipe: string }
+export interface PlanEntry { portal: BrowserPortal; district: string | null; url: string; recipe: string; source: "saved" | "built" }
 
 // Immowelt search URL: the AVIV /classified-search page, which honours these query parameters
 // (verified live 2026-12-18: Schöneberg went from 278 to 74 results, all within the limits, sorted
@@ -60,7 +67,7 @@ export function recipePath(portal: string): string {
   return join(__dir, "browser-recipes", `${portal}.js`);
 }
 
-export function buildPlan(cfg: PluginConfig, only: string[] = []): PlanEntry[] {
+export function buildPlan(cfg: PluginConfig, only: string[] = [], saved: SavedSearchStore | null = null): PlanEntry[] {
   const portals = (cfg.portals.browser?.length ? cfg.portals.browser : [...BROWSER_PORTALS])
     .filter((p): p is BrowserPortal => (BROWSER_PORTALS as readonly string[]).includes(p))
     .filter((p) => !only.length || only.includes(p));
@@ -68,17 +75,20 @@ export function buildPlan(cfg: PluginConfig, only: string[] = []): PlanEntry[] {
   const plan: PlanEntry[] = [];
   for (const portal of portals) {
     const recipe = recipePath(portal);
-    if (portal === "immoscout24") {
+    const stored = portal === "inberlinwohnen" ? [] : (saved?.portals[portal] ?? []);
+    if (stored.length) {
+      for (const s of stored) plan.push({ portal, district: s.label, url: s.url, recipe, source: "saved" });
+    } else if (portal === "immoscout24") {
       // searchUrls skips districts without a verified slug and returns one URL per mapped district, in order.
       const mapped = districts.filter((d) => immoscoutUrls({ ...cfg.search, districts: [d] }).length > 0);
-      mapped.forEach((d) => plan.push({ portal, district: d, url: immoscoutUrls({ ...cfg.search, districts: [d] })[0], recipe }));
+      mapped.forEach((d) => plan.push({ portal, district: d, url: immoscoutUrls({ ...cfg.search, districts: [d] })[0], recipe, source: "built" }));
     } else if (portal === "immowelt") {
       for (const d of districts) {
         const url = immoweltUrl(cfg.search, d);
-        if (url) plan.push({ portal, district: d, url, recipe });
+        if (url) plan.push({ portal, district: d, url, recipe, source: "built" });
       }
     } else {
-      plan.push({ portal, district: null, url: INBERLINWOHNEN_URL, recipe });
+      plan.push({ portal, district: null, url: INBERLINWOHNEN_URL, recipe, source: "built" });
     }
   }
   return plan;
@@ -89,12 +99,13 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const text = args.includes("--text");
   const only = args.filter((a) => !a.startsWith("--"));
+  const { loadSavedSearches } = await import("./saved-searches.ts");
   const bad = only.filter((p) => !(BROWSER_PORTALS as readonly string[]).includes(p));
   if (bad.length) {
     console.error(`Unknown browser portal: ${bad.join(", ")}. Known: ${BROWSER_PORTALS.join(", ")}`);
     process.exit(1);
   }
-  const plan = buildPlan(loadConfig(), only);
-  if (text) for (const e of plan) console.log(`${e.portal} | ${e.district ?? "-"} | ${e.url} | ${e.recipe}`);
+  const plan = buildPlan(loadConfig(), only, args.includes("--built") ? null : loadSavedSearches());
+  if (text) for (const e of plan) console.log(`${e.portal} | ${e.source} | ${e.district ?? "-"} | ${e.url} | ${e.recipe}`);
   else process.stdout.write(JSON.stringify(plan, null, 2) + "\n");
 }

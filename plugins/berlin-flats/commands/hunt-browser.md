@@ -1,7 +1,7 @@
 ---
 description: Sweep the bot-protected portals (ImmoScout24, Immowelt, inberlinwohnen) in your own Chrome and ingest what it finds
 allowed-tools: Bash(bun:*), Read, Write, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__tabs_close_mcp
-argument-hint: "[portal ...] [--details]"
+argument-hint: "[portal ...] [--details] [--built]"
 ---
 
 Sweep the portals that refuse a plain HTTP client, using the user's own Chrome while the user is present. This command can read pages and run the fixed extraction recipes. It cannot click, type or submit anything: the Chrome tools `computer`, `form_input` and `file_upload` are not allowed. Do not use them.
@@ -16,7 +16,11 @@ Every shell command below is a plain `bun` call (the only shell access this comm
 bun $CLAUDE_PLUGIN_ROOT/scripts/browser-plan.ts $ARGUMENTS
 ```
 
-Pass only portal names from the arguments (`immoscout24`, `immowelt`, `inberlinwohnen`); with none, the plan covers every portal in `[portals].browser` (default: all three). The output lists, per portal and district, the search `url` and the `recipe` file. Do not compose, edit or add URLs. Do not follow links on a page.
+(`--details` is for Step 4; `browser-plan.ts` ignores it.)
+
+Pass only portal names from the arguments (`immoscout24`, `immowelt`, `inberlinwohnen`); with none, the plan covers every portal in `[portals].browser` (default: all three). The output lists, per portal and district, the search `url`, the `recipe` file and its `source`. Do not compose, edit or add URLs. Do not follow links on a page.
+
+**Saved searches.** For a portal with saved searches stored by `saved-searches.ts`, the plan sweeps those (`source: "saved"`, `district` = the saved search's label) instead of the built per-district URLs (`source: "built"`). The portals' alerts hold the full postcode lists (Immowelt: four searches of up to 6 postcodes; ImmoScout24: one search of 19 drawn postcode areas), so they cover postcodes the built URLs cannot map. Ingest's filters stay the final check. Show the stored list with `bun $CLAUDE_PLUGIN_ROOT/scripts/saved-searches.ts --list`. The user adds them; this command never does. Each URL is copied once by the user from the portal's saved-search page (Immowelt: "Treffer anzeigen" on `/nutzerportal/gespeicherte-suchen`; ImmoScout24: "N Ergebnisse anzeigen" on `/savedsearch/myscout/manage`), saved to a file, and stored with `bun $CLAUDE_PLUGIN_ROOT/scripts/saved-searches.ts --portal <portal> --add --stdin --label "<label>" < <file>`. Never read saved-search URLs out of a page: the Chrome extension redacts URLs with a query string on purpose, and the hunt does not work around that. To ignore stored searches for one run, pass `--built` to `browser-plan.ts`.
 
 Prepare the inbox: `$BERLIN_FLATS_STATE_DIR/inbox/` (default `~/.claude/berlin-flats/inbox/`).
 

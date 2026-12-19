@@ -49,7 +49,7 @@ describe("browser-plan URL building", () => {
     expect(plan.filter((e) => e.portal === "immoscout24").map((e) => e.district)).toEqual(mapped);
     expect(plan.filter((e) => e.portal === "immowelt").map((e) => e.url)).toContain("https://www.immowelt.de/classified-search?distributionTypes=Rent&estateTypes=Apartment&locations=NBH2DE91302112&priceMax=2300&spaceMin=81&numberOfRoomsMin=3&order=DateDesc");
     expect(plan.filter((e) => e.portal === "inberlinwohnen")).toEqual([
-      { portal: "inberlinwohnen", district: null, url: "https://www.inberlinwohnen.de/wohnungsfinder/", recipe: recipePath("inberlinwohnen") },
+      { portal: "inberlinwohnen", district: null, url: "https://www.inberlinwohnen.de/wohnungsfinder/", recipe: recipePath("inberlinwohnen"), source: "built" },
     ]);
   });
 
