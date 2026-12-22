@@ -35,7 +35,7 @@ plugins/<name>/                   ← Individual plugins
 | Plugin | Category | Key Components |
 |--------|----------|----------------|
 | dev-workflow | development | Agent + commands + skills + output-style (spike, metaprompt, session-cleanup, planning-with-files, scaffolding, skill-creator) |
-| job-search | productivity | Skills + scripts (job-search, find-jobs, find-linkedin-contacts) |
+| job-search | productivity | Skills + scripts (job-search, find-linkedin-contacts) |
 | smart-home | utilities | Skills (home-control) |
 | file-tools | utilities | Skills (file-organizer, image-processing) |
 | scholarly-research | documentation | Agent + skills (literature-review, scientific-writing, etc.) |

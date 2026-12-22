@@ -218,3 +218,7 @@ docs/                        probe evidence and design notes
 DOD.md                       definition of done (outdated; see PRFAQ)
 PLAN.md, TS_BUN_MIGRATION_PLAN.md   historical planning docs; do not match the code
 ```
+
+## Data sources and credits
+
+Berlin postcode outlines (`scripts/data/berlin-postcodes.json`, simplified): Amt für Statistik Berlin-Brandenburg 2026 / Postleitzahlen, [CC BY 3.0 DE](https://creativecommons.org/licenses/by/3.0/de/). Details and changes: `scripts/data/SOURCES.md`.
