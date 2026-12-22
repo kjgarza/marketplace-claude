@@ -31,6 +31,7 @@
 - `scripts/parse-listing.ts` — portal parsers
 - `scripts/scam-score.ts` — heuristic scam scoring
 - `scripts/hunt.ts` — orchestration and CLI entrypoint
+- `scripts/board.ts` + `scripts/board.html` — local triage web page (127.0.0.1 only; listing text is untrusted, render it with `textContent`)
 - `scripts/sources/` — one plain-HTTP adapter per portal (`http-kleinanzeigen`, `http-degewo`, `http-gesobau`, `http-wbm`, `http-immoscout24`), registered in `sources/index.ts`; shared search/detail loop in `sources/common.ts`
 - `scripts/health.ts` — drift classifier (selector/field/access/blocked) reading `runs` table + portal YAML baselines
 - `scripts/portal-profile.ts` — YAML profile loader for `portals/<portal>.yaml`

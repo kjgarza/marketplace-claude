@@ -27,11 +27,17 @@ export function searchUrls(criteria: SearchCriteria): string[] {
   return [...new Set(paths)].map((p) => `https://www.immobilienscout24.de/Suche/de/${p}/wohnung-mieten?${query}`);
 }
 
+/** Configured districts without a verified slug: no search covers them. */
+export function unsearchedDistricts(criteria: SearchCriteria): string[] {
+  return (criteria.districts ?? []).filter((d) => !IS24_DISTRICT_SLUGS[d]);
+}
+
 const PORTAL = "immoscout24";
 
 const spec: HttpSourceSpec = {
   portal: PORTAL,
   searchUrls: (cfg) => searchUrls(cfg.search),
+  unsearchedDistricts: (cfg) => unsearchedDistricts(cfg.search),
   areaCount: parseImmoscoutAreaCount,
   parseErrorMinHtml: PARSE_ERROR_MIN_HTML,
   parseCards: (html, now) => parseSearchResults(html, PORTAL, now),

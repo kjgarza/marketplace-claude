@@ -9,8 +9,9 @@
 //   bun scripts/queue.ts groups     # Matches / Near misses / Incomplete, ranked, as text
 //   bun scripts/queue.ts compare    # accepted→offer listings with fit scores
 //   bun scripts/queue.ts pipeline   # contacted/viewing/applied/offer with days_in_state
+//   bun scripts/queue.ts listing <id>  # one listing, whatever its verdict
 //   bun scripts/queue.ts qualifying # print the DOD qualifying_count (number)
-import { getQueue, countQualifying, getByVerdicts } from './db.ts';
+import { getQueue, countQualifying, getByVerdicts, getListing } from './db.ts';
 import { fitScore } from './fit-score.ts';
 import { loadConfig } from './config.ts';
 import { groupListings, groupOf, renderGroups } from './report.ts';
@@ -74,6 +75,16 @@ if (import.meta.main) {
   if (arg === 'groups') {
     const rows = [...getQueue('review'), ...getQueue('pending')];
     process.stdout.write(renderGroups(groupListings(rows), loadConfig()) + '\n');
+    process.exit(0);
+  }
+
+  if (arg === 'listing') {
+    const row = getListing(Number(process.argv[3]));
+    if (!row) {
+      console.error(`No listing with id ${process.argv[3]}`);
+      process.exit(1);
+    }
+    process.stdout.write(JSON.stringify(shapeListing(row), null, 2) + '\n');
     process.exit(0);
   }
 

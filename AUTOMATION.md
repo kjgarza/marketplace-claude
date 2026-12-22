@@ -20,7 +20,7 @@ not this repo. Install/refresh the marketplace in Claude Code first, then run th
 
 | Job | Schedule | Type | What it does |
 |-----|----------|------|--------------|
-| `berlin-flats-hunt` | every 30 min (quiet 22–07) | pure node | hunt portals; Telegram on new pending/review listings |
+| `berlin-flats-hunt` | every 30 min (quiet 22–07) | pure node | hunt portals into the queue; sends nothing (view with `/berlin-flats:triage`) |
 | `readitlater-digest` | Mon 06:00 | headless claude | weekly themed digest; Telegram with path |
 | `berlin-events-weekly` | Fri 10:00 | headless claude | weekend art/food picks → Telegram |
 | `vhs-watch-check` | daily 08:00 | pure bun | re-run saved VHS watches; Telegram only on changes |
