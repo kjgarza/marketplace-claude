@@ -15,7 +15,8 @@ heading is in [PRFAQ.md](PRFAQ.md).
 | Scoring, ranking, pipeline tracking, dossier check | Works, unit-tested |
 | Kleinanzeigen, degewo, GESOBAU, WBM | `/berlin-flats:hunt` reads them over plain HTTP |
 | ImmoScout24, Immowelt, inberlinwohnen | `/berlin-flats:hunt-browser` reads them in your own Chrome; they refuse plain HTTP |
-| Scheduled hunting and Telegram alerts | A job exists in `automation/`, but needs fixes before it can be installed (see below) |
+| Seeing and triaging the flats | `/berlin-flats:triage` opens a local web page |
+| Scheduled hunting | A silent job exists in `automation/`; it is not installed (see below) |
 | Applying | Drafts text only. Nothing is ever sent for you |
 
 ## How it works
@@ -51,9 +52,9 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 | Command | What it does | Uses an LLM? |
 |---|---|---|
 | `/berlin-flats:init` | Creates or updates your settings, outside the plugin folder | Yes |
-| `/berlin-flats:hunt` | Runs one hunt across the enabled portals and shows new matches | No (pure Bun) |
+| `/berlin-flats:hunt` | Runs one hunt across the enabled portals, then opens the triage board | Yes (`scam-judge`) |
 | `/berlin-flats:hunt-browser [portal ...] [--details]` | Sweeps ImmoScout24, Immowelt and inberlinwohnen in your Chrome (you present, one tab, read-only recipes) and ingests the cards | No (Chrome tools, no LLM judgement) |
-| `/berlin-flats:triage` | Walks you through pending listings: accept, reject, snooze or contact | Yes (`scam-judge`) |
+| `/berlin-flats:triage` | Opens the triage board: accept, reject, snooze or mark contacted | Yes (`scam-judge`) |
 | `/berlin-flats:assess <id or url>` | Full report on one flat: fit, scam, Mietspiegel delta, qualitative checks | Yes |
 | `/berlin-flats:prepare-application <id>` | Checks your documents are present and fresh, drafts a cover letter | Yes (`scribe`) |
 | `/berlin-flats:follow-up` | Reviews contacted/viewing/applied flats and drafts nudges for stale ones | Yes (`scribe`) |
@@ -126,6 +127,7 @@ bun install
 bun test                         # offline; uses its own settings, not yours
 bun scripts/config.ts --init     # create your settings file if you have none
 bun scripts/hunt.ts --json       # one hunt; writes to the state DB
+bun scripts/board.ts             # web page to see and triage the flats (127.0.0.1:4747)
 bun scripts/queue.ts pending     # what is waiting for you
 bun scripts/queue.ts rank        # the same, ordered by fit score
 bun scripts/queue.ts pipeline    # flats you have contacted or applied to
@@ -145,6 +147,15 @@ detail pages per run add cold rent, the WBS flag, availability and the descripti
 needs a WBS is stored `filtered` (`wbs_required`) while `profile.wbs = false`, and the Mietspiegel
 price-outlier scam rule is skipped for these portals because municipal rents are low by design.
 `--portal inberlinwohnen` now reports that it moved to the Chrome hunt.
+
+### Triage board
+
+`/berlin-flats:triage` (or `bun scripts/board.ts`) serves one page on this machine only and opens
+it: **To review** (ranked by fit, with Matches / Near misses / Incomplete filters), **Shortlist**
+(change the stage from accepted to offer), **Snoozed** and **Rejected**. Every click is saved to
+the database; **Undo** restores the previous verdict. Keys: `j`/`k` move, `a` accept, `r` reject,
+`s` snooze, `c` contacted, `u` undo, `o` open the ad. The page cannot write messages: **Copy
+message request** gives you a sentence to paste into Claude Code.
 
 ### Chrome hunt (`/berlin-flats:hunt-browser`)
 
@@ -166,18 +177,17 @@ portal that shows a bot check, CAPTCHA or login wall (the footer says so). The C
   from the detail page.
 
 The scheduled job lives outside the plugin, in `automation/jobs/berlin-flats-hunt.sh` at the
-repo root. It runs a hunt and sends new matches to Telegram. It is not installed, and its
-install script and plugin path lookup both need fixing before it can run.
+repo root. It runs a hunt that fills the queue and sends nothing. It is not installed;
+`automation/install.sh` installs all of the repository's jobs at once, not this one alone.
 
 ## Known problems
 
 1. **ImmoScout24, Immowelt and inberlinwohnen need you present.** They refuse a plain HTTP client,
    so they are only covered while you run `/berlin-flats:hunt-browser`.
-2. **Nothing runs on its own.** Until the scheduled job is fixed and installed, new listings appear
-   only when you start a hunt.
+2. **Nothing runs on its own.** Until the scheduled job is installed, new listings appear only
+   when you start a hunt.
 3. **No alert when something fails.** Each run and its status is stored in `runs` and shown in the
-   hunt footer, but nobody is told when a scheduled run or a Telegram message fails, and the plugin
-   does not record what you were notified about.
+   hunt footer and on the board, but nobody is told when a scheduled run fails.
 4. **The rent medians are approximate.** One figure per district, labelled 2024, with 13.0 €/m² for
    any district not in the table.
 

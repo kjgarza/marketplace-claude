@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Berlin flats</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e3e1dc; --accent:#1f6f4a; --warn:#9a5b00; --bad:#a3262a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161618; --card:#202023; --ink:#ececee; --mute:#9d9da3; --line:#34343a; --accent:#63c394; --warn:#e2a94b; --bad:#f07c80; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, sans-serif; }
+  main { max-width:880px; margin:0 auto; padding:16px 16px 96px; }
+  h1 { font-size:20px; margin:8px 0; }
+  .sub, .facts, .why, .keys { color:var(--mute); font-size:13px; }
+  nav { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0 8px; }
+  button, select, input { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 12px; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--mute); }
+  button[aria-pressed="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  .chips button { font-size:13px; padding:3px 10px; border-radius:99px; }
+  article { display:grid; grid-template-columns:56px 1fr; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:10px 0; }
+  article.sel { outline:2px solid var(--accent); }
+  .score { text-align:center; font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .score small { display:block; font-size:11px; font-weight:400; color:var(--mute); }
+  h2 { font-size:16px; margin:0 0 2px; overflow-wrap:anywhere; }
+  a { color:inherit; }
+  .price { font-weight:600; font-variant-numeric:tabular-nums; }
+  .tag { display:inline-block; font-size:12px; border:1px solid currentColor; border-radius:6px; padding:0 6px; margin-right:4px; color:var(--mute); }
+  .tag.warn { color:var(--warn); } .tag.bad { color:var(--bad); }
+  details { margin:6px 0 0; font-size:14px; } summary { cursor:pointer; color:var(--mute); }
+  details p { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0 0; }
+  .actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .actions input { flex:1 1 200px; }
+  .primary { background:var(--accent); border-color:var(--accent); color:var(--card); }
+  .empty { padding:40px 0; text-align:center; color:var(--mute); }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:var(--ink); color:var(--bg); border-radius:10px; padding:10px 14px; display:flex; gap:12px; align-items:center; max-width:calc(100% - 32px); }
+  #toast[hidden] { display:none; }
+  #toast button { background:transparent; color:inherit; border-color:currentColor; }
+  @media (max-width:560px) { article { grid-template-columns:1fr; } .score { text-align:left; } .score small { display:inline; margin-left:4px; } .keys { display:none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Berlin flats</h1>
+  <div class="sub" id="runs"></div>
+  <nav id="tabs" aria-label="Lists"></nav>
+  <nav id="chips" class="chips" aria-label="Filter"></nav>
+  <div class="keys" id="keys">Keys: j / k move · a accept · r reject · s snooze · c contacted · u undo · o open ad</div>
+  <div id="list" aria-live="polite"></div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+"use strict";
+const TABS = { open: "To review", shortlist: "Shortlist", snoozed: "Snoozed", rejected: "Rejected" };
+const GROUPS = { all: "All", matches: "Matches", near_misses: "Near misses", incomplete: "Incomplete" };
+const STAGES = ["accepted", "contacted", "viewing", "applied", "offer", "dead"];
+let data, tab = "open", group = "all", selected = 0, lastChanged = null, toastTimer;
+
+// Listing text comes from strangers' ads: it only ever goes in as text, never as markup.
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
+  return node;
+}
+const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : null);
+const euro = (n) => "€" + Math.round(n).toLocaleString("de-DE");
+
+async function api(path, body) {
+  const res = await fetch(path, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const out = await res.json();
+  if (!res.ok) throw new Error(out.error || res.status);
+  return out;
+}
+
+async function load() {
+  try {
+    data = await api("/api/listings");
+    render();
+  } catch (e) {
+    document.getElementById("list").replaceChildren(el("div", { className: "empty", textContent: "Could not load the flats: " + e.message + ". Is the board still running?" }));
+  }
+}
+
+function toast(text, undoable) {
+  const box = document.getElementById("toast");
+  box.replaceChildren(el("span", { textContent: text }), undoable ? el("button", { textContent: "Undo", onclick: undo }) : "");
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 8000);
+}
+
+async function decide(flat, verdict, reason) {
+  try {
+    await api("/api/verdict", { id: flat.id, verdict, reason });
+    lastChanged = flat.id;
+    await load();
+    toast((flat.title || "Flat #" + flat.id).slice(0, 40) + " → " + verdict, true);
+  } catch (e) {
+    toast("Not saved: " + e.message);
+  }
+}
+
+async function undo() {
+  if (lastChanged === null) return;
+  try {
+    await api("/api/undo", { id: lastChanged });
+    lastChanged = null;
+    await load();
+    toast("Undone");
+  } catch (e) {
+    toast("Could not undo: " + e.message);
+  }
+}
+
+async function copyMessageRequest(flat) {
+  const text = "Draft a contact message with the berlin-flats scribe agent for listing #" + flat.id + " " + flat.url;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Copied. Paste it into Claude Code to get the draft.");
+  } catch {
+    toast(text);
+  }
+}
+
+function askReason(flat, actions) {
+  const input = el("input", { placeholder: "Why not? (optional, helps tune the search)", ariaLabel: "Reject reason" });
+  const save = () => decide(flat, "rejected", input.value);
+  input.onkeydown = (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") render(); };
+  actions.replaceChildren(input, el("button", { className: "primary", textContent: "Reject", onclick: save }), el("button", { textContent: "Cancel", onclick: render }));
+  input.focus();
+}
+
+function actionsFor(flat) {
+  const actions = el("div", { className: "actions" });
+  const button = (label, onclick, className = "") => el("button", { textContent: label, onclick, className });
+  if (tab === "open") {
+    actions.append(
+      button("Accept", () => decide(flat, "accepted"), "primary"),
+      el("button", { textContent: "Reject", onclick: () => askReason(flat, actions) }),
+      button("Snooze", () => decide(flat, "snoozed")),
+      button("Mark contacted", () => decide(flat, "contacted")));
+  } else if (tab === "shortlist") {
+    const select = el("select", { ariaLabel: "Stage", onchange: () => decide(flat, select.value) },
+      ...STAGES.map((s) => el("option", { value: s, textContent: s, selected: s === flat.verdict })));
+    actions.append(select);
+  } else {
+    actions.append(button("Back to review", () => decide(flat, "pending")));
+  }
+  actions.append(button("Copy message request", () => copyMessageRequest(flat)));
+  return actions;
+}
+
+function card(flat, index) {
+  const url = safeUrl(flat.url);
+  const title = flat.title || "(no title)";
+  const price = flat.warm_rent ? euro(flat.warm_rent) + " warm" : flat.cold_rent ? euro(flat.cold_rent) + " cold" : "rent ?";
+  const facts = [
+    (flat.sqm ?? "?") + " m²", (flat.rooms ?? "?") + " rooms",
+    [flat.district, flat.postcode].filter(Boolean).join(" ") || "district ?", flat.portal,
+  ].join(" · ");
+  const tags = [];
+  if (flat.group === "near_misses") tags.push(el("span", { className: "tag warn", textContent: (flat.reject_reason || "").replace("near_miss:", "near miss: ") }));
+  if (flat.group === "incomplete") tags.push(el("span", { className: "tag", textContent: "incomplete" }));
+  if (flat.verdict === "review") tags.push(el("span", { className: "tag bad", textContent: "check for scam (" + Number(flat.scam_score).toFixed(2) + ")" }));
+  if (tab === "rejected" && flat.reject_reason) tags.push(el("span", { className: "tag", textContent: flat.reject_reason }));
+
+  return el("article", { className: index === selected ? "sel" : "", onclick: () => mark(index) },
+    el("div", { className: "score" }, String(flat.fit.score), el("small", { textContent: "fit" })),
+    el("div", {},
+      el("h2", {}, url ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", textContent: title }) : title),
+      el("div", {}, el("span", { className: "price", textContent: price }), " ", el("span", { className: "facts", textContent: facts })),
+      el("div", {}, ...tags),
+      el("div", { className: "why", textContent: flat.fit.top_factors.map((f) => f.detail).join(" · ") }),
+      flat.description ? el("details", {}, el("summary", { textContent: "Description" }), el("p", { textContent: flat.description })) : null,
+      actionsFor(flat)));
+}
+
+const visible = () => data[tab].filter((f) => tab !== "open" || group === "all" || f.group === group);
+
+function mark(index) {
+  selected = index;
+  document.querySelectorAll("article").forEach((a, i) => a.classList.toggle("sel", i === index));
+}
+
+function render() {
+  const pill = (label, pressed, onclick) => el("button", { textContent: label, ariaPressed: String(pressed), onclick });
+  document.getElementById("tabs").replaceChildren(...Object.entries(TABS).map(([key, label]) =>
+    pill(label + " " + data[key].length, key === tab, () => { tab = key; selected = 0; render(); })));
+  document.getElementById("chips").replaceChildren(...(tab !== "open" ? [] : Object.entries(GROUPS).map(([key, label]) =>
+    pill(label + " " + data.open.filter((f) => key === "all" || f.group === key).length, key === group, () => { group = key; selected = 0; render(); }))));
+  document.getElementById("keys").hidden = tab !== "open";
+
+  // One line when all is well; a source that failed is named.
+  const latest = data.runs.map((r) => r.ts).sort().pop();
+  const failed = data.runs.filter((r) => r.status !== "ok" && r.status !== "empty").map((r) => r.portal + " " + (r.status || "?"));
+  const checked = latest
+    ? "Last checked " + new Date(latest.replace(" ", "T") + "Z").toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " · " + (failed.length ? "problems: " + failed.join(", ") : data.runs.length + " sources fine")
+    : "No hunt has run yet";
+  document.getElementById("runs").textContent = checked + " · " + data.filtered_count + " filtered out";
+
+  const flats = visible();
+  selected = Math.max(0, Math.min(selected, flats.length - 1));
+  const none = tab === "open" ? "Nothing left to review here. Run /berlin-flats:hunt for new flats." : "No flats in this list.";
+  document.getElementById("list").replaceChildren(...(flats.length ? flats.map(card) : [el("div", { className: "empty", textContent: none })]));
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!data || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const flats = visible();
+  const flat = flats[selected];
+  const move = (step) => {
+    mark(Math.max(0, Math.min(flats.length - 1, selected + step)));
+    document.querySelectorAll("article")[selected]?.scrollIntoView({ block: "nearest" });
+  };
+  if (e.key === "j") move(1);
+  else if (e.key === "k") move(-1);
+  else if (e.key === "u") undo();
+  else if (flat && e.key === "o" && safeUrl(flat.url)) window.open(flat.url, "_blank", "noopener");
+  else if (flat && tab === "open" && e.key === "a") decide(flat, "accepted");
+  else if (flat && tab === "open" && e.key === "s") decide(flat, "snoozed");
+  else if (flat && tab === "open" && e.key === "c") decide(flat, "contacted");
+  else if (flat && tab === "open" && e.key === "r") { e.preventDefault(); askReason(flat, document.querySelectorAll("article .actions")[selected]); }
+});
+// Pick up flats a background hunt added while the tab was away.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && document.activeElement.tagName !== "INPUT") load(); });
+load();
+</script>
+</body>
+</html>

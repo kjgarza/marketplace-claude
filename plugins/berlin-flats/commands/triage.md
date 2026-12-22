@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Review pending and review-band flat listings. Auto-adjudicates review-band listings with the scam-judge agent, then lets you accept, reject, snooze, or contact each. Use after /hunt to act on results.
+description: Review pending and review-band flat listings. Auto-adjudicates review-band listings with the scam-judge agent, then opens a local web page to accept, reject, snooze or contact each. Use to see the flats and act on them.
 allowed-tools: Bash, Read, Agent
 ---
 
@@ -32,40 +32,39 @@ For **each** review listing, launch the `scam-judge` agent (haiku) with the list
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/set-verdict.ts --id <id> --verdict <verdict> --reason "<reason>"
 ```
 
-## Step 2 — Interactive triage
+## Step 2 — Open the board
 
-Load the remaining queue ranked by fit score (pending + any still-review listings):
-
-```bash
-cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/queue.ts rank
-```
-
-For each listing (already sorted best-first), present:
-- **Title** and URL
-- District | Cold rent | Warm rent | Rooms | sqm
-- **Fit score /100** with its top factors (one line, e.g. `fit 89 — VALUE: at median · SIZE: 104m² · NEBENKOSTEN: suspiciously low`)
-- Scam score and verdict (note any scam-judge override)
-- Description excerpt (first 200 chars)
-
-Ask the user for each: **(a)ccept, (r)eject, (s)nooze, (c)ontact, or (q)uit?**
-
-Apply the choice via `set-verdict.ts`. On **(r)eject**, ask for a one-line reason and pass it with `--reason` so the calibration loop can learn from it:
+Start the board as a background command (`run_in_background: true`); it keeps serving until the session ends:
 
 ```bash
-cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/set-verdict.ts --id <id> --verdict rejected --reason "<why>"
+cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/board.ts
 ```
 
-On **(c)ontact**: invoke the `scribe` agent to draft a message for this listing (provide the listing JSON and `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path), then `set-verdict.ts --verdict contacted`. The settings path for `scribe` is the output of:
+It opens `http://127.0.0.1:4747` in the browser: flats ranked by fit, with Accept, Reject, Snooze, Mark contacted and undo. Each click is saved straight to the database. Give the user the address and do not ask about listings one by one. If the port is taken by another program, add `--port <n>`.
+
+## Step 3 — Contact messages
+
+The page cannot write messages; its **Copy message request** button gives the user a sentence to paste here. On such a request, load the listing:
+
+```bash
+cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/queue.ts listing <id>
+```
+
+Then invoke the `scribe` agent to draft a message (provide the listing JSON and `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path). The settings path for `scribe` is the output of:
 
 ```bash
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/config.ts --path
 ```
 
-Pass it as `config_path`. If the command fails, stop and point the user to `/berlin-flats:init`.
+Pass it as `config_path`. If the command fails, stop and point the user to `/berlin-flats:init`. Set the verdict to `contacted` only once the user says they sent it:
 
-## Step 3 — Summary + calibration
+```bash
+cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/set-verdict.ts --id <id> --verdict contacted
+```
 
-After all listings are reviewed, show the session summary (Accepted / Rejected / Snoozed / Contacted counts), then run the feedback loop and surface its suggestions:
+## Step 4 — Calibration
+
+When the user says they are done, run the feedback loop and surface its suggestions:
 
 ```bash
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/calibrate.ts
