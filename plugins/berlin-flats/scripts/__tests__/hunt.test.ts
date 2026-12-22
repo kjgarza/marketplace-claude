@@ -47,6 +47,15 @@ describe("buildSearchUrls", () => {
     expect(buildSearchUrls("kleinanzeigen", { ...prefs, districts: ["Atlantis"] })).toEqual(["https://www.kleinanzeigen.de/s-wohnung-mieten/berlin/c203l3331"]);
   });
 
+  test("Kleinanzeigen: Wedding, Treptow, Westend and Friedenau have their own pages", () => {
+    expect(buildSearchUrls("kleinanzeigen", { ...prefs, districts: ["Wedding", "Treptow", "Westend", "Friedenau"] })).toEqual([
+      "https://www.kleinanzeigen.de/s-wohnung-mieten/wedding/c203l3503",
+      "https://www.kleinanzeigen.de/s-wohnung-mieten/treptow/c203l3479",
+      "https://www.kleinanzeigen.de/s-wohnung-mieten/westend/c203l25905",
+      "https://www.kleinanzeigen.de/s-wohnung-mieten/friedenau/c203l17083",
+    ]);
+  });
+
   test("ImmoScout24 builds a URL per district too", () => {
     const urls = buildSearchUrls("immoscout24", six);
     expect(urls).toHaveLength(6);
@@ -399,6 +408,25 @@ describe("funnel logging", () => {
     console.log = (m?: unknown) => { lines.push(String(m)); };
     try { await hunt({ portals: ["kleinanzeigen"], jsonMode: false, cfg: open(), fetchPage: fakeSite([]) }); } finally { console.log = orig; }
     expect(lines.find((l) => l.startsWith("[hunt] kleinanzeigen ok"))).toMatch(/\d+ filtered \(\d+ furnished_temp/);
+  });
+});
+
+describe("districts without a search page", () => {
+  const footersFor = async (districts: string[]) => {
+    useTempDb();
+    const lines: string[] = [];
+    const orig = console.log;
+    console.log = (m?: unknown) => { lines.push(String(m)); };
+    const cfg = { ...open(), search: { ...open().search, districts } };
+    try { await hunt({ portals: ["kleinanzeigen"], jsonMode: false, cfg, fetchPage: fakeSite([]) }); } finally { console.log = orig; }
+    return lines.filter((l) => l.includes("WARNING"));
+  };
+  test("are named in the footer", async () => {
+    expect(await footersFor(["Schöneberg", "Atlantis"])).toEqual(["[hunt] kleinanzeigen WARNING: not searched, no known page: Atlantis"]);
+  });
+  test("no warning when every district is covered, or when the whole city is searched", async () => {
+    expect(await footersFor(["Schöneberg", "Wedding"])).toEqual([]);
+    expect(await footersFor(["Atlantis"])).toEqual([]);
   });
 });
 

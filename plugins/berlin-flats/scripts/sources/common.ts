@@ -49,6 +49,8 @@ export interface SourceResult {
   /** Search pages fetched; `search_note` explains a search that stopped early. */
   search_pages: number;
   search_note: string | null;
+  /** Configured districts this portal has no search page for. */
+  unsearched_districts: string[];
   /** One record per search page fetched (`run_urls`). */
   urls: RunUrlRecord[];
   /** Why no cards: the search error, or null when the page simply listed nothing. */
@@ -58,6 +60,8 @@ export interface SourceResult {
 export interface HttpSourceSpec {
   portal: string;
   searchUrls(cfg: PluginConfig): string[];
+  /** Configured districts none of the search URLs covers. Absent: the search is city-wide. */
+  unsearchedDistricts?(cfg: PluginConfig): string[];
   parseCards(html: string, now: Date): Parsed[];
   parseDetail(html: string, url: string, now: Date): Parsed;
   /**
@@ -255,6 +259,7 @@ export async function collectListings(spec: HttpSourceSpec, cfg: PluginConfig, d
   const base: SourceResult = {
     raw: [], status: "empty", http_status: lastStatus, ms: 0, cards: cards.length, html_length: htmlLength,
     detail_ok: 0, detail_failed: 0, detail_blocked: null, search_pages: searchPages, search_note: searchNote, error: null, urls: urlRuns,
+    unsearched_districts: spec.unsearchedDistricts?.(cfg) ?? [],
   };
   const finish = (r: SourceResult): SourceResult => ({ ...r, ms: Date.now() - started });
 

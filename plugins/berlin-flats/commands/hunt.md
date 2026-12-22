@@ -24,6 +24,8 @@ After the hunt completes, report in a few lines how many new flats each group go
 
 Then follow `$CLAUDE_PLUGIN_ROOT/commands/triage.md` from Step 1, in this same turn: it checks the review band and opens the board.
 
+Always repeat any `WARNING: not searched` line from the output: those districts from the settings were not covered.
+
 If no results were found:
 1. Check if the scraper returned HTML with a focused `bun test` case or a temporary Bun smoke script that imports `./scripts/scrape.ts`.
 2. Report the tier used and HTML length

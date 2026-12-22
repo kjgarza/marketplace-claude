@@ -23,12 +23,24 @@ const KA_DISTRICT_PAGES: Record<string, string> = {
   "Neukölln":        `${KA_BASE}/neukoelln/c203l3386`,
   "Steglitz":        `${KA_BASE}/steglitz/c203l3414`,
   "Tempelhof":       `${KA_BASE}/tempelhof/c203l3402`,
+  // Checked 2026-12-23 by the postcodes on each page. Wedding is linked only from the Mitte page.
+  // Westend and Friedenau ads are mostly missing from the Charlottenburg and Schöneberg pages.
+  "Wedding":         `${KA_BASE}/wedding/c203l3503`,
+  "Treptow":         `${KA_BASE}/treptow/c203l3479`,
+  "Westend":         `${KA_BASE}/westend/c203l25905`,
+  "Friedenau":       `${KA_BASE}/friedenau/c203l17083`,
 };
 
 /** One search URL (page 1) per configured district (deduplicated); the whole city when none is usable. */
 export function searchUrls(criteria: SearchCriteria): string[] {
   const urls = (criteria.districts ?? []).map((d) => KA_DISTRICT_PAGES[d]).filter((u): u is string => !!u);
   return [...new Set(urls.length ? urls : [KA_BERLIN])];
+}
+
+/** Configured districts no search covers. None when the whole-city fallback runs. */
+export function unsearchedDistricts(criteria: SearchCriteria): string[] {
+  const missing = (criteria.districts ?? []).filter((d) => !KA_DISTRICT_PAGES[d]);
+  return missing.length === (criteria.districts ?? []).length ? [] : missing;
 }
 
 /**
@@ -83,6 +95,7 @@ const PORTAL = "kleinanzeigen";
 const spec: HttpSourceSpec = {
   portal: PORTAL,
   searchUrls: (cfg) => searchUrls(cfg.search),
+  unsearchedDistricts: (cfg) => unsearchedDistricts(cfg.search),
   maxSearchPages: KA_MAX_PAGES,
   parseErrorMinHtml: PARSE_ERROR_MIN_HTML,
   nextPageUrl: (_html, _url, page, ctx) =>
