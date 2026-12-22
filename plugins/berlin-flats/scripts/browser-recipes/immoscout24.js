@@ -37,6 +37,7 @@
   const idOf = (a) => { const m = (a.getAttribute("href") || "").match(/\/expose\/(\d+)/); return m ? m[1] : null; };
   const inArea = new Set(links.filter((a) => !after(a)).map(idOf));
   const seen = new Set();
+  const coldPrice = new URLSearchParams(location.search).get("pricetype") === "rentpermonth";
   const rows = [];
   for (const a of links) {
     const id = idOf(a);
@@ -62,8 +63,11 @@
       external_id: id,
       url: "https://www.immobilienscout24.de/expose/" + id,
       title: head.slice(0, 160),
-      // The search filters on pricetype=calculatedtotalrent, so the card price is the warm rent.
-      warm_rent: price && !price[2] ? num(price[1]) : null,
+      // Built searches filter on pricetype=calculatedtotalrent (card price = warm rent); saved
+      // searches use pricetype=rentpermonth (card price = Kaltmiete).
+      ...(coldPrice
+        ? { cold_rent: price && !price[2] ? num(price[1]) : null }
+        : { warm_rent: price && !price[2] ? num(price[1]) : null }),
       sqm: sqm ? num(sqm[1]) : null,
       rooms: rooms ? num(rooms[1]) : null,
       district: loc ? loc[1].trim() : null,
