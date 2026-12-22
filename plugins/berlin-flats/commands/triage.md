@@ -22,11 +22,11 @@ Load listings the rule-based scorer left in the inconclusive `review` band (scam
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/queue.ts review
 ```
 
-For **each** review listing, launch the `scam-judge` agent (haiku) with the listing JSON as context. Apply its verdict:
+For **each** review listing, launch the `scam-judge` agent (haiku) with the listing JSON as context and `plugin_root: $CLAUDE_PLUGIN_ROOT` (the resolved absolute path) in the prompt. Apply its verdict:
 
 - `block` → `set-verdict.ts --id <id> --verdict rejected --reason "scam-judge: <top reason codes>"`
 - `ok` → `set-verdict.ts --id <id> --verdict pending`
-- `review` → leave as `review`; it will be surfaced to you below.
+- `review` → leave as `review`; it will be surfaced to you below. This includes a `SKILL_MISSING` reason: tell the user the scam rules did not load and do not treat it as a judgment.
 
 ```bash
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/set-verdict.ts --id <id> --verdict <verdict> --reason "<reason>"
@@ -55,7 +55,7 @@ Apply the choice via `set-verdict.ts`. On **(r)eject**, ask for a one-line reaso
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/set-verdict.ts --id <id> --verdict rejected --reason "<why>"
 ```
 
-On **(c)ontact**: invoke the `scribe` agent to draft a message for this listing (provide the listing JSON), then `set-verdict.ts --verdict contacted`.
+On **(c)ontact**: invoke the `scribe` agent to draft a message for this listing (provide the listing JSON and `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path), then `set-verdict.ts --verdict contacted`.
 
 ## Step 3 — Summary + calibration
 

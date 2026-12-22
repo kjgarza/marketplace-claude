@@ -42,4 +42,4 @@ Finish with the output template's Verdict section — recommendation, quantified
 
 ## Step 3 — Optional follow-through
 
-If the verdict is positive, offer the next pipeline steps: draft a contact message (`scribe`), or `/berlin-flats:prepare-application <id>` if a viewing already happened.
+If the verdict is positive, offer the next pipeline steps: draft a contact message (`scribe`, with `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path, in the prompt), or `/berlin-flats:prepare-application <id>` if a viewing already happened.
