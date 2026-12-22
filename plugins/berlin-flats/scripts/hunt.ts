@@ -88,6 +88,9 @@ export async function hunt(options: HuntOptions = {}): Promise<Listing[]> {
       if (!fetchListings) throw new Error(BROWSER_ONLY.has(portal) ? MOVED_TO_CHROME(portal) : `Unknown portal: ${portal}`);
       const now = nowFn();
       const src = await fetchListings(cfg, { fetchPage, now, log });
+      if (src.unsearched_districts.length) {
+        footers.push(`${portal} WARNING: not searched, no known page: ${src.unsearched_districts.join(', ')}`);
+      }
 
       if (src.cards === 0) {
         const fetched = src.status === 'empty' || src.status === 'parse_error';
