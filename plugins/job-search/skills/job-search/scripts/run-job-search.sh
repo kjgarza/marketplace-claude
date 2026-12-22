@@ -21,7 +21,7 @@ LOG_FILE="$LOG_DIR/job-search-$STAMP.log"
 # trailing `:*` prefix form (`Bash(bash *x.sh:*)`): Claude Code then treats the `*` as a
 # literal and the rule never matches. File writes are gated by Edit(...) rules, not Write(...).
 # Commands with shell variables, $(...) or loops are rejected regardless; SKILL.md says so.
-ALLOWED='WebSearch WebFetch Read Glob Grep ToolSearch Agent Edit(leads/**) Bash(bash *load-context.sh*) Bash(bash *fetch-job.sh *) Bash(bash *fetch-board.sh *) Bash(bash *fetch-application-form.sh *) Bash(jq *) Bash(qurl *) Bash(mkdir *) mcp__chrome-devtools__navigate_page mcp__chrome-devtools__take_snapshot'
+ALLOWED='WebSearch WebFetch Read Glob Grep ToolSearch Agent Edit(leads/**) Bash(bash *load-context.sh*) Bash(bash *fetch-job.sh *) Bash(bash *fetch-board.sh *) Bash(bash *fetch-application-form.sh *) Bash(bash *ledger.sh *) Bash(jq *) Bash(qurl *) Bash(mkdir *) mcp__chrome-devtools__navigate_page mcp__chrome-devtools__take_snapshot'
 
 {
   echo "[$STAMP] Starting scheduled job search"
