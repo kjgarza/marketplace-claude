@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { getDb, resetDbForTests, upsertListing } from "../db.ts";
 import { calibrate } from "../calibrate.ts";
+import { testConfig } from "./test-config.ts";
 
 let tempDir: string | undefined;
 
@@ -26,7 +27,7 @@ describe("calibrate", () => {
       verdict: "block",
     });
 
-    const result = calibrate();
+    const result = calibrate(testConfig());
     expect(result.total).toBe(1);
     expect(result.decided).toBe(1);
     expect(result.bands).toHaveLength(4);

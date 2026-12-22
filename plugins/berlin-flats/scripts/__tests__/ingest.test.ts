@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { getDb, resetDbForTests, setVerdict, insertIfNew, migrateCanonicalIds } from "../db.ts";
 import { ingestListings } from "../ingest.ts";
-import { loadConfig } from "../config.ts";
+import { testConfig } from "./test-config.ts";
 import { canonicalExternalId } from "../ids.ts";
 import { classifyCategory, detectWbs, extractFromText, studentTagNote } from "../extract.ts";
 import { matchDistrict, normalizePostcode } from "../districts.ts";
@@ -15,7 +15,7 @@ import { groupListings, footerLine } from "../report.ts";
 import type { RawListing } from "../types.ts";
 
 let tempDir: string | undefined;
-const cfg = loadConfig();
+const cfg = testConfig();
 
 function useTempDb() {
   resetDbForTests();

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { buildSearchUrls, computeFieldPresence, hunt, KA_MAX_PAGES, pageUrl, scoreAgainstPrefs, shouldFetchNextPage } from "../hunt.ts";
 import { getDb, getRunUrls, resetDbForTests } from "../db.ts";
 import { parseGermanDate, parseSearchResults } from "../parse-listing.ts";
-import { loadConfig } from "../config.ts";
+import { testConfig } from "./test-config.ts";
 import type { ScrapeResult } from "../types.ts";
 
 const prefs = {
@@ -156,8 +156,8 @@ function fakeSite(calls: string[], overrides: Record<string, ScrapeResult> = {})
 }
 
 // Wide-open criteria so most fixture cards survive the card-level filter.
-const open = (): ReturnType<typeof loadConfig> => {
-  const cfg = loadConfig();
+const open = (): ReturnType<typeof testConfig> => {
+  const cfg = testConfig();
   return { ...cfg, search: { ...cfg.search, districts: [], postcodes: undefined, min_sqm: 20, min_rooms: 1, max_rooms: 6, max_warm_rent_eur: 5000, max_cold_rent_eur: 5000, deal_breakers: [] } };
 };
 const rows = () => getDb().query("SELECT * FROM listings").all() as Array<Record<string, unknown>>;

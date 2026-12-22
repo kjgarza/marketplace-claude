@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // dossier.ts — Bewerbungsmappe (application dossier) readiness report.
-// Reads [documents] from config/config.toml and checks each expected document
+// Reads [documents] from the user's config.toml and checks each expected document
 // for presence and freshness. Prints a JSON report.
 //
 // Usage: bun scripts/dossier.ts

@@ -1,19 +1,37 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { loadConfig } from "../config.ts";
+import { EXAMPLE_CONFIG_PATH, initConfig, loadConfig } from "../config.ts";
 
 describe("loadConfig", () => {
-  test("loads the bundled TOML config", () => {
-    const cfg = loadConfig();
+  test("the shipped example loads", () => {
+    const cfg = loadConfig(EXAMPLE_CONFIG_PATH);
     expect(cfg.search.max_warm_rent_eur).toBeGreaterThan(0);
     expect(cfg.portals.enabled.length).toBeGreaterThan(0);
     expect(cfg.profile.name.length).toBeGreaterThan(0);
   });
 
   test("throws clearly for missing config files", () => {
-    expect(() => loadConfig("/no/such/config.toml")).toThrow();
+    expect(() => loadConfig("/no/such/config.toml")).toThrow("Run /berlin-flats:init");
+  });
+
+  test("reads the settings in the data folder and never falls back to the example", () => {
+    const dir = mkdtempSync(join(tmpdir(), "berlin-flats-config-"));
+    const before = process.env.BERLIN_FLATS_STATE_DIR;
+    process.env.BERLIN_FLATS_STATE_DIR = dir;
+    try {
+      expect(() => loadConfig()).toThrow(join(dir, "config.toml"));
+      expect(initConfig()).toBe("created");
+      const mine = readFileSync(join(dir, "config.toml"), "utf8").replace("Alex Example", "Mine");
+      writeFileSync(join(dir, "config.toml"), mine);
+      expect(initConfig()).toBe("exists");
+      expect(loadConfig().profile.name).toBe("Mine");
+    } finally {
+      if (before === undefined) delete process.env.BERLIN_FLATS_STATE_DIR;
+      else process.env.BERLIN_FLATS_STATE_DIR = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("throws clearly for malformed TOML", () => {

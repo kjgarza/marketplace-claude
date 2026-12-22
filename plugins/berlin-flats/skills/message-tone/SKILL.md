@@ -1,6 +1,7 @@
 ---
 name: Message Tone — Kristian Garza
 description: This skill should be used when drafting rental inquiry messages for Kristian. Captures his writing register so messages are authentic and not AI-flavored.
+user-invocable: false
 ---
 
 ## Kristian's Register
@@ -24,9 +25,9 @@ Guten Tag [Frau/Herr LastName if known, else no salutation],
 
 [One sentence: specific listing detail + why it fits.]
 
-[One sentence: employed at Digital Science, stable income, employed since [reasonable year].]
+[One sentence: employed at `profile.employer`, stable income, employed since [reasonable year].]
 
-[One sentence: Schufa ready, non-smoker, no pets, move-in from 1. Juni 2026.]
+[One sentence: Schufa ready, non-smoker, no pets, move-in from `profile.move_in_earliest`.]
 
 Ich freue mich auf Ihre Rückmeldung und stehe gerne für eine Besichtigung zur Verfügung.
 

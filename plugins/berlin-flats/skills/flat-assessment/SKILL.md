@@ -1,6 +1,7 @@
 ---
 name: flat-assessment
 description: This skill should be used when the user asks to "assess this flat", "assess this listing", "is this a good flat", "evaluate this apartment ad", or pastes a rental listing URL and wants a quality judgment beyond scam detection. Combines quantitative scores (fit, scam, Mietspiegel) with a qualitative Berlin-rental checklist and produces a structured assessment report.
+user-invocable: false
 ---
 
 # Flat Assessment Method

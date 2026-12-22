@@ -1,0 +1,64 @@
+# Example settings. /berlin-flats:init copies this file to your data folder
+# (~/.claude/berlin-flats/config.toml); edit that copy, not this file.
+# Every value below is made up.
+
+[profile]
+name              = "Alex Example"
+move_in_earliest  = "2030-01-01"
+move_in_latest    = "2030-03-01"
+contract_type     = ["unbefristet"]
+furnished         = "unfurnished"
+schufa_ready      = false
+wbs               = false
+employer          = "Example GmbH"
+
+[search]
+# One portal search per district. When postcodes are set, districts only reject
+# listings that carry no postcode.
+districts         = ["Mitte", "Neukölln"]
+# Optional. When set, a listing's postcode must be in this list.
+# postcodes       = ["10115", "12043"]
+min_rooms         = 2
+# max_rooms       = 4        # optional; leave out to accept any room count
+min_sqm           = 50
+max_warm_rent_eur = 1200
+# max_cold_rent_eur = 1000   # optional
+# Just outside a limit is shown as a near miss instead of being rejected.
+near_miss_rent_pct = 0.15
+near_miss_size_pct = 0.10
+# Matched against title and description; skipped when a listing has no description.
+keywords_required = []
+# Adds fit-score points; never filters.
+nice_to_have      = ["Altbau", "Balkon"]
+deal_breakers     = ["WG", "Tausch", "Souterrain"]
+
+[portals]
+# Plain HTTP. ImmoScout24, Immowelt and inberlinwohnen refuse it: use /berlin-flats:hunt-browser.
+enabled = ["kleinanzeigen", "degewo", "gesobau", "wbm"]
+# browser = ["immoscout24", "immowelt", "inberlinwohnen"]   # optional; default is all three
+
+[scam_detection]
+threshold_review = 0.55
+
+[contact]
+default_language = "de"
+tone             = "warm-professional"
+
+# --- Application dossier (used by /prepare-application) -----------------
+# Uncomment and point at your actual files. `issued` drives freshness checks
+# (SCHUFA ≤ 90 days, payslips ≤ ~100 days, Mietschuldenfreiheit ≤ 180 days).
+# [documents.schufa]
+# path   = "~/Documents/wohnung/schufa.pdf"
+# issued = "2026-06-15"
+# [documents.payslips]
+# path   = "~/Documents/wohnung/payslips/"
+# issued = "2026-06-30"
+# [documents.id]
+# path   = "~/Documents/wohnung/id.pdf"
+# [documents.selbstauskunft]
+# path   = "~/Documents/wohnung/selbstauskunft.pdf"
+# [documents.employer_letter]
+# path   = "~/Documents/wohnung/arbeitgeber.pdf"
+# [documents.mietschuldenfreiheit]
+# path   = "~/Documents/wohnung/mietschuldenfrei.pdf"
+# issued = "2026-04-01"

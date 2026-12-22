@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { loadConfig } from "../config.ts";
+import { testConfig } from "./test-config.ts";
 import { buildTieredPlan } from "../browser-plan.ts";
 import { encodeShape, immoscoutMirrorUrl, postcodeOutlines, type Ring } from "../is24-shape.ts";
 
-const cfg = loadConfig();
+const cfg = testConfig();
 const data = postcodeOutlines();
 
 // The postcodes of the user's saved ImmoScout24 alert (19 drawn areas), in config order.

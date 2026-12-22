@@ -1,32 +1,32 @@
 ---
 name: init
-description: Initialize berlin-flats config by updating config/config.toml from user-provided search preferences
+description: Create or update your berlin-flats settings (search criteria and applicant profile), stored outside the plugin so updates keep them
 argument-hint: "[name=<profile>] [districts=<comma-separated>] [move_in_earliest=YYYY-MM-DD] [move_in_latest=YYYY-MM-DD] [max_warm_rent_eur=<number>] [min_rooms=<number>] [max_rooms=<number>]"
-allowed-tools: Read, Write, Edit, Bash(cp:*)
+allowed-tools: Read, Edit, Bash
 ---
 
-# Initialize Berlin Flats Config
+# Set up berlin-flats
 
-Set up `config/config.toml` from user input arguments so `/berlin-flats:hunt` and `/berlin-flats:triage` run with the user’s profile.
+Settings live in `config.toml` in the user's data folder (default `~/.claude/berlin-flats/`), next to the database. Never write settings inside the plugin folder: each update replaces it.
 
 ## Steps
 
-1. Read `config/config.toml` as the baseline template.
+1. Create the file if it does not exist, and get its path. This never overwrites existing settings:
 
-2. Parse `$ARGUMENTS` as optional `key=value` pairs for common fields:
-   - `name`
-   - `districts` (comma-separated list)
-   - `move_in_earliest`
-   - `move_in_latest`
-   - `max_warm_rent_eur`
-   - `min_rooms`
-   - `max_rooms`
+   ```bash
+   cd $CLAUDE_PLUGIN_ROOT && { [ -d node_modules ] || bun install; } && bun scripts/config.ts --init
+   ```
 
-3. If required search profile values are missing (at minimum `districts` or rent constraints), ask the user before writing.
+   It prints `created <path>` or `exists <path>`.
 
-4. Create a backup: `config/config.toml.bak`.
+2. Read that file.
 
-5. Update `config/config.toml` with provided values while preserving all fields not specified by the user.
+3. Parse `$ARGUMENTS` as optional `key=value` pairs: `name`, `districts` (comma-separated), `move_in_earliest`, `move_in_latest`, `max_warm_rent_eur`, `min_rooms`, `max_rooms`.
 
-6. Confirm which values were changed and point the user to run `/berlin-flats:hunt`.
+4. If the file was just created, every value in it is an example. Ask the user for at least the districts or postcodes, the rent cap, the minimum size and rooms, their name, employer, move-in window, and whether their Schufa report is ready. Remove the example `postcodes` if the user gives none.
 
+5. If the file existed and will change, back it up first: `cp <path> <path>.bak`.
+
+6. Change only the given values with `Edit`; keep everything else, comments included. Claude Code asks the user to approve edits under `~/.claude`; if the edit is refused, show the changes and say that nothing was saved.
+
+7. Confirm the file still loads (`cd $CLAUDE_PLUGIN_ROOT && bun scripts/browser-plan.ts`), list what changed, and point the user to `/berlin-flats:hunt`.

@@ -2,19 +2,15 @@ import { Database } from "bun:sqlite";
 import { existsSync, copyFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { homedir } from "node:os";
 import type { Listing, PluginConfig, RunRecord } from "./types.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, resolveStateDir } from "./config.ts";
+export { resolveStateDir };
 import { evaluatePrefs } from "./prefs.ts";
 import { canonicalExternalId } from "./ids.ts";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const LEGACY_DB_PATH = join(__dir, '../state.db');
 type SqliteDb = Database;
-
-export function resolveStateDir(): string {
-  return process.env.BERLIN_FLATS_STATE_DIR || join(homedir(), '.claude', 'berlin-flats');
-}
 
 /**
  * One-time migration off the versioned-plugin-cache path: if the new state

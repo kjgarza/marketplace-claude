@@ -5,25 +5,18 @@ filters out scams and mismatches, ranks what is left by how well it fits you, tr
 through the application pipeline, and drafts the German messages and document checklist you
 need to apply.
 
-Version 0.5.0. This README describes the plugin **as it is today**, including what does not
-work. Where it is heading is in [PRFAQ.md](PRFAQ.md). The evidence behind the "status" notes is
-in [docs/2026-11-14-probe-evidence.md](docs/2026-11-14-probe-evidence.md).
+This README describes the plugin **as it is today**, including what does not work. Where it is
+heading is in [PRFAQ.md](PRFAQ.md).
 
-## Status at a glance (2026-11-14)
+## Status at a glance
 
 | Part | State |
 |---|---|
-| Scoring, ranking, pipeline tracking, dossier check | Works and is unit-tested (80 tests) |
-| Kleinanzeigen fetching | Returns listings, but size and rooms are never extracted and the same ad would be re-notified every run |
-| ImmoScout24 fetching | Has never returned a listing (0 cards in 5 of 5 recorded runs) |
-| ImmoScout24, Immowelt, inberlinwohnen fetching | Part C (v0.11.0): `/berlin-flats:hunt-browser` reads them in your own Chrome with fixed recipes; plain HTTP is refused |
-| degewo, GESOBAU, WBM (municipal housing) fetching | Part B (v0.10.0): plain HTTP with the same identifying client, listed in the footer of every hunt |
-| Scheduled background hunting | Not installed on this machine. Last recorded hunt: 2026-08-17 |
-| Telegram notifications | Script works; nothing currently triggers it |
+| Scoring, ranking, pipeline tracking, dossier check | Works, unit-tested |
+| Kleinanzeigen, degewo, GESOBAU, WBM | `/berlin-flats:hunt` reads them over plain HTTP |
+| ImmoScout24, Immowelt, inberlinwohnen | `/berlin-flats:hunt-browser` reads them in your own Chrome; they refuse plain HTTP |
+| Scheduled hunting and Telegram alerts | A job exists in `automation/`, but needs fixes before it can be installed (see below) |
 | Applying | Drafts text only. Nothing is ever sent for you |
-
-In short: the back half (judge, rank, track, draft) is sound; the front half (get fresh listings
-reliably and tell you quickly) is not yet working.
 
 ## How it works
 
@@ -43,7 +36,7 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 3. **Scam score.** `scripts/scam-score.ts` applies rule-based checks (deposit before viewing,
    landlord abroad, WhatsApp-only, implausibly cheap). High scores are blocked; a middle band
    goes to the `scam-judge` agent for a second opinion.
-4. **Preference filter.** Listings that break your criteria in `config/config.toml` are marked
+4. **Preference filter.** Listings that break the criteria in your settings are marked
    `filtered`.
 5. **Store.** Everything lands in SQLite at `~/.claude/berlin-flats/state.db` (override with
    `BERLIN_FLATS_STATE_DIR`), along with per-run telemetry.
@@ -57,10 +50,9 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 
 | Command | What it does | Uses an LLM? |
 |---|---|---|
-| `/berlin-flats:init` | Writes your search preferences into `config/config.toml` | Yes |
+| `/berlin-flats:init` | Creates or updates your settings, outside the plugin folder | Yes |
 | `/berlin-flats:hunt` | Runs one hunt across the enabled portals and shows new matches | No (pure Bun) |
 | `/berlin-flats:hunt-browser [portal ...] [--details]` | Sweeps ImmoScout24, Immowelt and inberlinwohnen in your Chrome (you present, one tab, read-only recipes) and ingests the cards | No (Chrome tools, no LLM judgement) |
-| `/berlin-flats:watch` | Explains continuous monitoring and runs one ad-hoc hunt | No |
 | `/berlin-flats:triage` | Walks you through pending listings: accept, reject, snooze or contact | Yes (`scam-judge`) |
 | `/berlin-flats:assess <id or url>` | Full report on one flat: fit, scam, Mietspiegel delta, qualitative checks | Yes |
 | `/berlin-flats:prepare-application <id>` | Checks your documents are present and fresh, drafts a cover letter | Yes (`scribe`) |
@@ -77,12 +69,21 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 ## Skills
 
 Background knowledge the commands and agents load on demand: `berlin-context` (rental law and
-market), `scam-patterns`, `flat-assessment`, `application-dossier`, `message-tone`,
-`query-builder`, `portal-profile-schema`, `recon-checklist`.
+market), `scam-patterns`, `flat-assessment`, `application-dossier`, `message-tone`. They are not
+commands, so they are hidden from the slash menu. `scout-recon` also reads the two files in
+`references/`: the recon checklist and the portal profile schema.
 
 ## Configuration
 
-`config/config.toml` holds four things:
+Your settings live in `~/.claude/berlin-flats/config.toml`, next to the database (both move with
+`BERLIN_FLATS_STATE_DIR`). Plugin updates never touch them. Run `/berlin-flats:init` to create the
+file from `config/config.example.toml`. Without it, every script that needs settings stops with an
+error; the example is never used as a fallback.
+
+**Upgrading from 0.14.1 or older:** settings used to live inside the plugin folder. Copy your old
+`config/config.toml` to `~/.claude/berlin-flats/config.toml` once.
+
+The file holds:
 
 - `[profile]`: your name, move-in window, contract type, Schufa and WBS status, employer. Used
   for message drafts and the application dossier, never for filtering.
@@ -90,7 +91,7 @@ market), `scam-patterns`, `flat-assessment`, `application-dossier`, `message-ton
 - `[portals]`: `enabled` lists the portals fetched over plain HTTP; the optional `browser` list narrows the portals `/berlin-flats:hunt-browser` sweeps (default: ImmoScout24, Immowelt, inberlinwohnen).
 - `[scam_detection]`, `[contact]`, `[notifications]`: thresholds, message language and tone.
 
-`[search]` fields (all values are yours to set; the file in the repo is one person's example):
+`[search]` fields (all values are yours to set):
 
 | Field | What it does | Default if omitted |
 |---|---|---|
@@ -109,24 +110,21 @@ Illustrative example (not a recommendation): `min_sqm = 80`, `max_warm_rent_eur 
 `near_miss_rent_pct = 0.15` accepts up to 80 m² at €1,800 warm, and shows a 72 m² flat at €2,000
 warm as a near miss (up to €2,070 warm and down to 72 m²).
 
-Two things to know before relying on it:
-
-- **Check it before the first run.** The shipped file holds one person's profile and criteria;
-  replace the `[profile]` and `[search]` values with your own.
-- **Some keys do nothing.** No script reads `move_in_earliest`, `move_in_latest`,
-  `max_concurrent`, `cache_ttl_listing_s`, `auto_send`, `notifications.desktop` or
-  `threshold_block`.
+**Some keys do nothing in the scripts.** `threshold_block`, `max_concurrent`,
+`cache_ttl_listing_s`, `auto_send` and `notifications.desktop` are not read. The move-in dates are
+only used in message drafts.
 
 Application documents (Schufa, payslips, ID, Mieterselbstauskunft, employer letter,
-Mietschuldenfreiheit) are declared in a `[documents]` block that is currently commented out, so
-the dossier check reports all six as missing.
+Mietschuldenfreiheit) are declared in `[documents]` blocks. They are commented out in the example;
+until you fill them in, the dossier check reports all six as missing.
 
 ## Running it
 
 ```bash
 cd plugins/berlin-flats
 bun install
-bun test                         # 80 tests, offline
+bun test                         # offline; uses its own settings, not yours
+bun scripts/config.ts --init     # create your settings file if you have none
 bun scripts/hunt.ts --json       # one hunt; writes to the state DB
 bun scripts/queue.ts pending     # what is waiting for you
 bun scripts/queue.ts rank        # the same, ordered by fit score
@@ -173,28 +171,15 @@ install script and plugin path lookup both need fixing before it can run.
 
 ## Known problems
 
-Ordered by how much they hurt.
-
-1. **Three of four big portals refuse scripted requests.** ImmoScout24, Immowelt and
-   inberlinwohnen block a plain HTTP client. The scraper responds by sending a Chrome user
-   agent and, when blocked, falling back to a third-party reader proxy. The proxy fallback is
-   the kind of workaround the owner's own rules exclude for sites that block automated access;
-   the review team also recommends dropping the browser user agent.
-2. **Duplicate notifications.** Kleinanzeigen ads get two different IDs (search card versus
-   detail page), so "already seen" never matches.
-3. **Your verdicts can be overwritten.** Re-fetching a listing resets it to pending.
-4. **Blocked pages look like perfect matches.** A CAPTCHA page parses to empty fields, and empty
-   fields pass every filter.
-5. **Noise.** About 82% of fetched Kleinanzeigen results are swap ads, furnished or temporary
-   lets, or wanted-ads. Nothing filters these as categories.
-6. **Size and rooms are missing on Kleinanzeigen cards**, so `min_sqm` does nothing until the detail page is read and fit
-   scores bunch together.
-7. **Failures are silent.** A dead portal, a crashed run or a failed Telegram send produces no
-   alert, and nothing records what you were notified about.
-8. **No speed measurement.** The plugin does not record when a listing was published, first
-   seen, or notified.
-9. **Applying is designed for after a viewing.** `/prepare-application` cannot pick a fresh
-   listing, and message drafts hard-code a move-in date.
+1. **ImmoScout24, Immowelt and inberlinwohnen need you present.** They refuse a plain HTTP client,
+   so they are only covered while you run `/berlin-flats:hunt-browser`.
+2. **Nothing runs on its own.** Until the scheduled job is fixed and installed, new listings appear
+   only when you start a hunt.
+3. **No alert when something fails.** Each run and its status is stored in `runs` and shown in the
+   hunt footer, but nobody is told when a scheduled run or a Telegram message fails, and the plugin
+   does not record what you were notified about.
+4. **The rent medians are approximate.** One figure per district, labelled 2024, with 13.0 €/m² for
+   any district not in the table.
 
 ## What it will not do
 
@@ -210,13 +195,13 @@ Ordered by how much they hurt.
 commands/                    slash commands
 agents/                      scam-judge, scribe, scout-recon
 skills/                      background knowledge
+references/                  recon checklist and profile schema for scout-recon
 scripts/                     Bun/TypeScript pipeline and tests
 portals/                     per-portal profiles (URL grammar, selectors, baselines)
 recon/                       raw notes from portal profiling
-config/config.toml           your preferences
+config/config.example.toml   template for your settings
 docs/                        probe evidence and design notes
 DOD.md                       definition of done (outdated; see PRFAQ)
-PLAN.md, TS_BUN_MIGRATION_PLAN.md   historical planning docs; do not match the code
 ```
 
 ## Data sources and credits

@@ -22,7 +22,7 @@ done
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/dossier.ts
 ```
 
-Present the report as a checklist (✅ ok / ⚠️ stale / ❌ missing / ❌ file_not_found). For each non-ok item, tell the user concretely how to fix it (where to order a SCHUFA, what to ask the employer or current landlord for) and which `[documents.<key>]` entry to add to `config/config.toml`.
+Present the report as a checklist (✅ ok / ⚠️ stale / ❌ missing / ❌ file_not_found). For each non-ok item, tell the user concretely how to fix it (where to order a SCHUFA, what to ask the employer or current landlord for) and which `[documents.<key>]` entry to add to the settings file (path below).
 
 ## Step 2 — Target listing
 
@@ -37,6 +37,14 @@ and pick the listing with `id == $1`. If no id was given, show the `compare` out
 ## Step 3 — Cover letter
 
 Invoke the `scribe` agent with the listing JSON, `mode: application` and `plugin_root: $CLAUDE_PLUGIN_ROOT` (the resolved absolute path). Include in the prompt which dossier documents are ready (from Step 1) so the letter can reference them truthfully.
+
+The settings path for `scribe` is the output of:
+
+```bash
+cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/config.ts --path
+```
+
+Pass it as `config_path`. If the command fails, stop and point the user to `/berlin-flats:init`.
 
 ## Step 4 — Package checklist
 

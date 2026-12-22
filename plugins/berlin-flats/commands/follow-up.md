@@ -32,6 +32,14 @@ Walk the listings oldest-first and suggest per state (thresholds: Berlin landlor
 - **offer** → congratulate; remind about the Kaution cap (max 3 cold rents, § 551 BGB) and contract checks from `skills/berlin-context`.
 - Dead-end (landlord declined / flat gone) → `set-verdict.ts --id <id> --verdict dead --reason "<why>"`.
 
+The settings path for `scribe` is the output of:
+
+```bash
+cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/config.ts --path
+```
+
+Pass it as `config_path`. If the command fails, stop and point the user to `/berlin-flats:init`.
+
 Apply state changes only after the user confirms each one:
 
 ```bash
