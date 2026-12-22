@@ -6,7 +6,7 @@ import { getDb, resetDbForTests } from "../db.ts";
 import { ingestDetailText, ingestListings } from "../ingest.ts";
 import { loadConfig } from "../config.ts";
 import { canonicalExternalId } from "../ids.ts";
-import { BROWSER_PORTALS, buildPlan, immoweltUrl, recipePath } from "../browser-plan.ts";
+import { BROWSER_PORTALS, IMMOWELT_POSTCODES, buildPlan, buildTieredPlan, immoweltMirrorUrls, immoweltUrl, recipePath, savedOpenRecipePath } from "../browser-plan.ts";
 import { cleanCardLocation } from "../districts.ts";
 import type { PluginConfig, RawListing } from "../types.ts";
 import { searchUrls as immoscoutUrls } from "../sources/http-immoscout24.ts";
@@ -270,4 +270,76 @@ describe("stored URL refresh", () => {
     expect(third.duplicates).toBe(1);
     expect(stored()).toBe(real.url);
   });
+});
+
+describe("tiered plan: saved searches first, then the mirror, then the built URLs (issue #66)", () => {
+  test("Immowelt: saved, mirror, built; ImmoScout24: saved, mirror, built; inberlinwohnen: built only", () => {
+    const plan = buildTieredPlan(cfg);
+    const tiers = Object.fromEntries(plan.map((p) => [p.portal, p.tiers.map((t) => t.tier)]));
+    expect(tiers).toEqual({ immoscout24: ["saved", "mirror", "built"], immowelt: ["saved", "mirror", "built"], inberlinwohnen: ["built"] });
+    const iw = plan.find((p) => p.portal === "immowelt")!;
+    expect(iw.tiers[0]).toEqual({ tier: "saved", page: "https://www.immowelt.de/nutzerportal/gespeicherte-suchen", open_recipe: savedOpenRecipePath("immowelt") });
+    const is = plan.find((p) => p.portal === "immoscout24")!;
+    expect(is.tiers[0]).toMatchObject({ tier: "saved", page: "https://www.immobilienscout24.de/savedsearch/myscout/manage" });
+  });
+
+  test("the built tier is exactly the pre-#66 plan", () => {
+    const plan = buildTieredPlan(cfg);
+    const built = plan.flatMap((p) => p.tiers.flatMap((t) => (t.tier === "built" ? t.entries : [])));
+    expect(built).toEqual(buildPlan(cfg));
+  });
+
+  test("a portal whose districts are all unmapped still gets its saved and mirror tiers", () => {
+    const plan = buildTieredPlan(planCfg({ districts: ["Atlantis"], postcodes: ["10963"] }), ["immowelt"]);
+    expect(plan[0].tiers.map((t) => t.tier)).toEqual(["saved", "mirror"]);
+  });
+
+  test("argument narrows the portals", () => {
+    expect(buildTieredPlan(cfg, ["immoscout24"]).map((p) => p.portal)).toEqual(["immoscout24"]);
+  });
+});
+
+describe("Immowelt mirror of the saved searches (location ids resolved live, 2026-12-19)", () => {
+  test("every config postcode has a location id", () => {
+    expect((cfg.search.postcodes ?? []).filter((p) => !IMMOWELT_POSTCODES[p])).toEqual([]);
+    expect(IMMOWELT_POSTCODES["10963"]).toBe("POCODE268");
+  });
+
+  test("postcodes in config order, 6 per search, with the alerts' filters", () => {
+    const { urls, unmapped } = immoweltMirrorUrls({ ...cfg.search, max_cold_rent_eur: 2000, near_miss_rent_pct: 0.15, min_sqm: 90, near_miss_size_pct: 0.1, min_rooms: 3 });
+    expect(unmapped).toEqual([]);
+    const n = (cfg.search.postcodes ?? []).length;
+    expect(urls).toHaveLength(Math.ceil(n / 6));
+    const u = new URL(urls[0].url);
+    expect(u.pathname).toBe("/classified-search");
+    expect(u.searchParams.get("locations")!.split(",")).toEqual(cfg.search.postcodes!.slice(0, 6).map((p) => IMMOWELT_POSTCODES[p]));
+    expect(Object.fromEntries(["priceMax", "spaceMin", "numberOfRoomsMin", "projectTypes", "certificateOfEligibilityNeeded", "order"].map((k) => [k, u.searchParams.get(k)])))
+      .toEqual({ priceMax: "2300", spaceMin: "81", numberOfRoomsMin: "3", projectTypes: "Stock", certificateOfEligibilityNeeded: "No", order: "DateDesc" });
+    expect(urls[0].label).toBe(`${cfg.search.postcodes![0]} (+5)`);
+  });
+
+  test("an unknown postcode is reported, never guessed", () => {
+    const { urls, unmapped } = immoweltMirrorUrls({ ...cfg.search, postcodes: ["10963", "99999"] });
+    expect(unmapped).toEqual(["99999"]);
+    expect(new URL(urls[0].url).searchParams.get("locations")).toBe("POCODE268");
+    expect(urls[0].label).toBe("10963");
+  });
+});
+
+describe("saved-search opener recipes", () => {
+  for (const portal of ["immowelt", "immoscout24"]) {
+    test(`${portal}: returns labels only and takes one action, opening a saved search's results`, () => {
+      const src = readFileSync(savedOpenRecipePath(portal), "utf8");
+      const code = src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+      // No network, no form input, no page edits.
+      expect(code).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|sendBeacon|\.submit\s*\(|\.value\s*=|\.innerHTML\s*=|WebSocket/);
+      // The search URL stays in the page: never part of a return value.
+      expect(code).not.toMatch(/labels:[^\n]*href|label:\s*e\.href|out\(\{[^\n]*href/);
+      // Exactly one action: navigate to the entry's own link (Immowelt) or click its results control (ImmoScout24).
+      const actions = (code.match(/location\.assign\(|\.click\(\)/g) ?? []);
+      expect(actions).toHaveLength(1);
+      expect(code).toContain('"blocked"');
+      expect(code).toContain("delete window.__bfOpen");
+    });
+  }
 });
