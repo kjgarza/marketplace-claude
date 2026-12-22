@@ -36,7 +36,23 @@ Bundled helper scripts live in the `scripts/` subfolder of this skill:
 | `scripts/fetch-board.sh <ats> <board>` | List an **entire company job board** in one call: `{ats, board, count, jobs[]}` with `posted_date`, `location`, `listed` and `apply_url` per role. `ats` = `ashby` \| `greenhouse` \| `lever` \| `google`. Slugs come from the **Board** column of the target-companies list. Google mode takes a keyword + location instead of a slug. Free: not counted against the career-page budget. |
 | `scripts/fetch-job.sh <url> [<url> ...]` | Fetch job postings and return `{url, posted_date, status, content, questions}` JSON: an object for one URL, an array (in argument order) for several. Auto-selects: Greenhouse API → Lever API → Ashby single-posting API → Jina Reader → plain curl. **Pass the whole shortlist in one call**: it fetches concurrently (`--jobs N`, default 6). |
 | `scripts/fetch-application-form.sh <url>` | Find the **apply deep link** and extract the real application form questions. Returns `{url, ats, apply_url, source, needs_browser, questions, form_text}` JSON. Structured questions via Greenhouse/Workable/Ashby public APIs; apply-page scraping for Lever and others. `needs_browser: true` means the form wasn't captured: open `apply_url` with browser tools. |
+| `scripts/ledger.sh <leads_dir>/pipeline.json <init\|known\|list\|upsert>` | The pipeline ledger (see **Pipeline Ledger**): `known <url>...` prints the URLs already recorded, `upsert <url> field=value ...` adds a job or merges fields (status only moves forward), `init` creates the file. Refuses a malformed ledger without touching it. |
 | `scripts/run-job-search.sh <repo-dir>` | Run a full unattended search (cron/launchd). Runs Claude with `acceptEdits` and an explicit tool allowlist (no permission bypass); optional `NOTIFY_CMD` env var is run when done. |
+
+## Pipeline Ledger
+
+`<leads_dir>/pipeline.json` is how the skill remembers jobs between runs. Only `scripts/ledger.sh` writes it: never edit it by hand or with `Write`/`Edit`.
+
+```bash
+bash <scripts_dir>/ledger.sh <leads_dir>/pipeline.json known "<url-1>" "<url-2>"
+bash <scripts_dir>/ledger.sh <leads_dir>/pipeline.json upsert "<job-url>" company="Acme" role="Staff Engineer" score:=82 recommendation=GO posted_date=2026-12-01 status=scored
+```
+
+- `known` prints the subset of the URLs already in the ledger. Exit 3 means there is no ledger yet: run `ledger.sh <leads_dir>/pipeline.json init` once, then treat every URL as new and report "ledger created, no dedup applied" (never "0 already in pipeline").
+- `upsert` takes `field=value` (string) or `field:=json` (number or JSON: `score:=82`, `contacts:='[...]'`). It keeps fields it is not given, so a rescore never erases `package`, `answers`, `contacts` or `notes`.
+- Fields: `company`, `role`, `score` (number), `recommendation`, `posted_date`, `package` (path of the application file), `contacts`, `notes`, `status`.
+- Statuses, in order: `discovered`, `scored`, `preparing`, `prepared`, `notified`, `approved`, `submitted`, `interviewing`, `offer`, then `rejected`, `passed`, `expired`. A status never moves backwards: a rescore of a `prepared` or `submitted` job keeps that status and updates the other fields. This skill sets `scored` and `prepared`, plus `submitted` and `passed` when the user says so.
+- A non-zero exit with "not a valid ledger" means the file is malformed and was left unchanged. Show the user the error, skip recording for this run, and carry on with the rest of the work. Do not repair or recreate the file.
 
 ## Search Budget (Hard Limits)
 
@@ -217,7 +233,7 @@ Return: list of `{title, company, url, posted_date}` objects (`posted_date` = da
 
 Collect all results from the 3 agents. Deduplicate by URL.
 
-**Ledger dedup:** read `<leads_dir>/pipeline.json` and drop every URL already present in it — those jobs were handled in a previous run (any status). Report the count dropped ("N already in pipeline"). If the ledger file does not exist, report "ledger not found at <path>, no dedup applied" explicitly; never report "0 already in pipeline" in that case.
+**Ledger dedup:** pass every candidate URL to `ledger.sh known` (see **Pipeline Ledger**) and drop each URL it prints: those jobs were handled in a previous run (any status). Report the count dropped ("N already in pipeline"). If the ledger does not exist yet, create it and report that no dedup was applied; never report "0 already in pipeline" in that case.
 
 If total > 20, keep the 20 most relevant by title/company.
 
@@ -255,6 +271,12 @@ The weights are fixed; the per-dimension scale comes from the profile's **Scorin
 
 Filter to 60%+. Flag 80%+ as strong matches.
 
+**Record every scored role** (each one that was fetched and scored, including those under 60%) with one call per role, before presenting results:
+```bash
+bash <scripts_dir>/ledger.sh <leads_dir>/pipeline.json upsert "<job-url>" company="<company>" role="<title>" score:=<score> recommendation=<GO|STRETCH|PASS> posted_date=<date or unknown> status=scored
+```
+Roles discarded by the freshness or geography filters before scoring are not recorded.
+
 ### Step 4 — Hidden Fit Detection
 
 Flag postings where the title doesn't match but the description shows one of the profile's **Hidden Fit Signals**.
@@ -290,7 +312,7 @@ Pass to `find-linkedin-contacts`:
 - Job title
 - Job URL
 
-This runs the full contact workflow: scrape company site, search LinkedIn, classify P1/P2/P3 contacts, draft messages, and output an outreach strategy. Results are appended to the same results file.
+This runs the full contact workflow: scrape company site, search LinkedIn, classify P1/P2/P3 contacts, draft messages, and output an outreach strategy. Results are appended to the same results file. Then record each strong match's contacts (see **Recording contacts**).
 
 ---
 
@@ -303,16 +325,19 @@ This runs the full contact workflow: scrape company site, search LinkedIn, class
    bash <scripts_dir>/fetch-board.sh lever <slug> | jq -c '{ats,count,error}'
    ```
    Tell the user about any working slug so they can add it to the **Board** column.
+   Whatever the source, run the ledger dedup from Mode 1 Step 2 on the role URLs before fetching them.
 2. Otherwise: search `[company] careers [current year]`, then fetch the career page (use the URL from the target-companies list when the company is there) via browser (`mcp__chrome-devtools__navigate_page` + `take_snapshot`) or Jina Reader as fallback
 3. **Apply freshness filter:** discard any role marked closed/filled or with a posted date older than 5 months. Flag roles with no visible date as `posted_date: unknown`.
 4. List only open, recent roles in a table with `URL` and `Posted` columns (clickable markdown links)
-5. Score each using the multi-dimensional matrix
+5. Score each using the multi-dimensional matrix, then record every scored role with `ledger.sh upsert ... status=scored` as in Mode 1 Step 3
 6. For top 3: provide positioning frame, proof points, gaps
-7. For any 80%+ match: invoke `find-linkedin-contacts` automatically
+7. For any 80%+ match: invoke `find-linkedin-contacts` automatically, then record its contacts (see **Recording contacts**)
 
 ---
 
 ## Mode 3: Deep Analysis
+
+Deep Analysis and Application Package run on any URL the user names, including one already in the ledger: never skip it because the URL is known.
 
 1. Fetch the full posting: `bash <scripts_dir>/fetch-job.sh "<job-url>"` — returns `{url, posted_date, status, content}` JSON
 2. **Freshness check:** extract the posted date from the parsed content. If the role is closed or older than 5 months, **stop and report** — do not score. If date is unknown, note it and proceed with a warning.
@@ -323,6 +348,7 @@ This runs the full contact workflow: scrape company site, search LinkedIn, class
 7. Identify gaps honestly (this analysis is internal; see the gap rule in Mode 4)
 8. Check for hidden fit signals
 9. Recommend GO / STRETCH / PASS
+10. Record the result (analysis only, no package yet): `ledger.sh upsert "<job-url>" company=... role=... score:=<score> recommendation=<GO|STRETCH|PASS> posted_date=<date or unknown> status=scored`. A closed or stale posting that stopped at step 2 is not scored: record nothing.
 
 ```
 ## Deep Analysis: [Role] at [Company]
@@ -363,7 +389,8 @@ This runs the full contact workflow: scrape company site, search LinkedIn, class
    - `needs_browser: true` → the form wasn't captured; open `apply_url` with `mcp__chrome-devtools__navigate_page` + `take_snapshot` and read the rendered form (if browser tools are unavailable, extract questions from `form_text`, then try `WebFetch` on `apply_url`)
    - Still unreadable → include the `apply_url` in the package with an explicit "check the form manually before submitting" note; never silently skip it
 3. Generate cover letter + resume talking points + approach angle + **application form answers** (see below)
-4. Automatically invoke `find-linkedin-contacts` for this company+role
+4. Automatically invoke `find-linkedin-contacts` for this company+role, then record its contacts (see **Recording contacts**)
+5. Mark the job prepared once the application file is written: `ledger.sh upsert "<job-url>" package="<path of the application file>" status=prepared`. Skip this when the score was under 60% and no package was written.
 
 ### Application Form Answers
 
@@ -397,6 +424,22 @@ Rules: concrete outcomes only, ~350 words, tone matched to culture.
 - Suggested email subject line
 
 ---
+
+## Recording contacts
+
+After `find-linkedin-contacts` writes its contacts file, set the job's contacts from it with one call, keeping only name, title, priority (P1/P2/P3) and profile URL, plus the file path in `notes`:
+```bash
+bash <scripts_dir>/ledger.sh <leads_dir>/pipeline.json upsert "<job-url>" contacts:='[{"name":"Pat Example","title":"Head of Data","priority":"P1","url":"https://www.linkedin.com/in/pat-example"}]' notes="contacts: <path of the contacts file>"
+```
+Do not record outreach drafts, message status or replies.
+
+## Recording the user's decisions
+
+When the user says they applied to a job in the ledger, record `status=submitted`. When they say they are declining or dropping it, record `status=passed`. Find the job's URL with `ledger.sh <leads_dir>/pipeline.json list` if they name only the company or role; if several match, ask which one.
+```bash
+bash <scripts_dir>/ledger.sh <leads_dir>/pipeline.json upsert "<job-url>" status=submitted
+```
+Other statuses (`interviewing`, `offer`, `rejected`) are not part of this skill's flow; record one only when the user states it.
 
 ## Important Notes
 
