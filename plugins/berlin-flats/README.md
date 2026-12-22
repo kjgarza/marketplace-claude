@@ -61,6 +61,10 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 
 ## Agents
 
+`flat-hunter` runs the whole search: the plain-HTTP hunt, the Chrome sweep and the scam check, then
+reports what is ready so the board can be opened. Ask for it by name, or say "find me flats on all
+portals", while you are at the computer. Triage, messages and applications stay with you.
+
 | Agent | Model | Role |
 |---|---|---|
 | `scam-judge` | haiku | Decides ok / review / block when the rule score is inconclusive |
