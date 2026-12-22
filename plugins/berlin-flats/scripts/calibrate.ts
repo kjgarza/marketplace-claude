@@ -11,7 +11,7 @@
 import { fileURLToPath } from "node:url";
 import { getDb } from './db.ts';
 import { loadConfig } from './config.ts';
-import type { Listing } from "./types.ts";
+import type { Listing, PluginConfig } from "./types.ts";
 
 const JSON_MODE = process.argv.includes('--json');
 
@@ -29,9 +29,8 @@ function verdictOf(row: Listing): string {
   return row.verdict ?? "pending";
 }
 
-export function calibrate() {
+export function calibrate(cfg: PluginConfig = loadConfig()) {
   const db = getDb();
-  const cfg = loadConfig();
   const rows = db.query('SELECT * FROM listings').all() as Listing[];
 
   const total = rows.length;

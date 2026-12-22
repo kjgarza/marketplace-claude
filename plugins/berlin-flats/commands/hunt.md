@@ -5,8 +5,8 @@ argument-hint: "[--portals=kleinanzeigen]"
 allowed-tools: Bash, Read
 ---
 
-Run the berlin-flats hunt script to search for flats matching config/config.toml criteria.
-If you have not configured `config/config.toml` yet, run `/berlin-flats:init` first.
+Run the berlin-flats hunt script to search for flats matching the criteria in your settings file.
+If the script reports that there are no settings, stop and point the user to `/berlin-flats:init`.
 
 First, check that dependencies are installed:
 

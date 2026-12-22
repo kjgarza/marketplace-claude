@@ -1,6 +1,7 @@
 ---
 name: application-dossier
 description: This skill should be used when the user asks to "prepare an application", "prepare my Bewerbungsmappe", "what documents do I need for a flat application", or wants to apply for a Berlin rental after a viewing. Covers the standard Berlin application dossier, document freshness rules, and the applicant's legal rights (Selbstauskunft limits, Kaution cap, Abstandszahlung rules).
+user-invocable: false
 ---
 
 # Berlin Rental Application Dossier
@@ -17,7 +18,7 @@ description: This skill should be used when the user asks to "prepare an applica
 | 6 | Mietschuldenfreiheitsbescheinigung | ≤ 6 months | From the current landlord; optional but Hausverwaltungen like it |
 | 7 | ID / passport copy | current | — |
 
-Run `bun scripts/dossier.ts` to check readiness against `config/config.toml` `[documents]`.
+Run `bun scripts/dossier.ts` to check readiness against `[documents]` in the user's settings file (`bun scripts/config.ts --path`).
 
 ## Legal guardrails (protect the applicant)
 

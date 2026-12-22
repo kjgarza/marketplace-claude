@@ -12,8 +12,8 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
 const AGENTS: Record<string, string[]> = {
   "agents/scam-judge.md": ["skills/scam-patterns/SKILL.md", "skills/berlin-context/SKILL.md"],
-  "agents/scribe.md": ["config/config.toml", "skills/message-tone/SKILL.md", "skills/berlin-context/SKILL.md"],
-  "agents/scout-recon.md": ["skills/recon-checklist/SKILL.md", "skills/portal-profile-schema/SKILL.md"],
+  "agents/scribe.md": ["skills/message-tone/SKILL.md", "skills/berlin-context/SKILL.md"],
+  "agents/scout-recon.md": ["references/recon-checklist.md", "references/portal-profile-schema.md"],
 };
 
 describe("agent file references (#64)", () => {
@@ -28,9 +28,9 @@ describe("agent file references (#64)", () => {
       for (const f of files) expect(body).toContain(`<plugin_root>/${f}`);
     });
 
-    test(`${agent}: no cwd-relative skills/ or config/ reads`, () => {
+    test(`${agent}: no cwd-relative skills/, config/ or references/ reads`, () => {
       // a path is relative when preceded by a backtick, space or line start, not by `/` or `>`
-      const relative = body.match(/(?<![/>\w-])(?:skills|config)\/[\w.-]+/g) ?? [];
+      const relative = body.match(/(?<![/>\w-])(?:skills|config|references)\/[\w.-]+/g) ?? [];
       expect(relative).toEqual([]);
     });
 
@@ -55,6 +55,15 @@ describe("agent file references (#64)", () => {
   test("every command that calls an agent passes plugin_root", () => {
     for (const c of ["triage", "follow-up", "prepare-application", "assess"]) {
       expect(read(`commands/${c}.md`)).toContain("plugin_root: $CLAUDE_PLUGIN_ROOT");
+    }
+  });
+
+  test("scribe reads the user's settings, and every command that calls it passes config_path", () => {
+    expect(read("agents/scribe.md")).toContain("`config_path`");
+    for (const c of ["triage", "follow-up", "prepare-application", "assess"]) {
+      const body = read(`commands/${c}.md`);
+      expect(body).toContain("scripts/config.ts --path");
+      expect(body).toContain("`config_path`");
     }
   });
 });

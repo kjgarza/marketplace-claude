@@ -55,7 +55,13 @@ Apply the choice via `set-verdict.ts`. On **(r)eject**, ask for a one-line reaso
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/set-verdict.ts --id <id> --verdict rejected --reason "<why>"
 ```
 
-On **(c)ontact**: invoke the `scribe` agent to draft a message for this listing (provide the listing JSON and `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path), then `set-verdict.ts --verdict contacted`.
+On **(c)ontact**: invoke the `scribe` agent to draft a message for this listing (provide the listing JSON and `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path), then `set-verdict.ts --verdict contacted`. The settings path for `scribe` is the output of:
+
+```bash
+cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/config.ts --path
+```
+
+Pass it as `config_path`. If the command fails, stop and point the user to `/berlin-flats:init`.
 
 ## Step 3 — Summary + calibration
 
@@ -65,4 +71,4 @@ After all listings are reviewed, show the session summary (Accepted / Rejected /
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/calibrate.ts
 ```
 
-Relay any calibration suggestions (e.g. districts to drop, threshold tweaks) to the user — these are concrete edits they can make to `config/config.toml`.
+Relay any calibration suggestions (e.g. districts to drop, threshold tweaks) to the user — these are concrete edits they can make to their settings file (path: `scripts/config.ts --path`).

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { getDb, resetDbForTests } from "../db.ts";
 import { ingestDetailText, ingestListings } from "../ingest.ts";
-import { loadConfig } from "../config.ts";
+import { installTestConfig, testConfig } from "./test-config.ts";
 import { canonicalExternalId } from "../ids.ts";
 import { BROWSER_PORTALS, IMMOWELT_POSTCODES, buildPlan, buildTieredPlan, immoweltMirrorUrls, immoweltUrl, recipePath, savedOpenRecipePath } from "../browser-plan.ts";
 import { cleanCardLocation } from "../districts.ts";
@@ -16,7 +16,7 @@ const fixture = (portal: string): RawListing[] =>
   JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "browser", `${portal}.json`), "utf8"));
 
 let tempDir: string | undefined;
-const cfg = loadConfig();
+const cfg = testConfig();
 
 function useTempDb() {
   resetDbForTests();
@@ -146,6 +146,7 @@ describe("ingest host allowlist", () => {
 describe("simulated wall", () => {
   test("a blocked page gives a footer line, no rows and a recorded run", async () => {
     tempDir = mkdtempSync(join(tmpdir(), "berlin-flats-wall-"));
+    installTestConfig(tempDir);
     const proc = Bun.spawn(["bun", join(SCRIPTS, "ingest.ts"), "--channel", "chrome", "--portal", "immoscout24", "--status", "blocked", "--reason", "bot check"], {
       env: { ...process.env, BERLIN_FLATS_STATE_DIR: tempDir }, stdout: "pipe", stderr: "pipe",
     });
@@ -161,6 +162,7 @@ describe("simulated wall", () => {
 
   test("the CLI ingests several --file inputs and prints a footer", async () => {
     tempDir = mkdtempSync(join(tmpdir(), "berlin-flats-cli-"));
+    installTestConfig(tempDir);
     const rows = fixture("immowelt");
     writeFileSync(join(tempDir, "a.json"), JSON.stringify(rows.slice(0, 3)));
     writeFileSync(join(tempDir, "b.json"), JSON.stringify(rows.slice(3)));

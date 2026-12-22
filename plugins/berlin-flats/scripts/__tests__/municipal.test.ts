@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as cheerio from "cheerio";
 import { hunt, MAX_DETAIL_FETCHES } from "../hunt.ts";
 import { getDb, resetDbForTests } from "../db.ts";
-import { loadConfig } from "../config.ts";
+import { testConfig } from "./test-config.ts";
 import { classifyCategory, detectWbs } from "../extract.ts";
 import type { ScrapeResult } from "../types.ts";
 import { findNextPageLink, MAX_SEARCH_PAGES, numberDe, resolveWbs } from "../sources/common.ts";
@@ -170,8 +170,8 @@ function fakeSites(calls: string[]) {
 }
 
 // Wide-open criteria so the card-level filter keeps the fixture flats; WBS stays off.
-const open = (wbs = false): ReturnType<typeof loadConfig> => {
-  const cfg = loadConfig();
+const open = (wbs = false): ReturnType<typeof testConfig> => {
+  const cfg = testConfig();
   return {
     ...cfg,
     profile: { ...cfg.profile, wbs },

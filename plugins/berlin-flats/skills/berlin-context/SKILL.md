@@ -1,6 +1,7 @@
 ---
 name: Berlin Rental Context
 description: This skill should be used when making any decision about Berlin rental listings — pricing, legality, district quality, Mietspiegel. Provides Berlin 2024 rental law essentials and market context for scam detection, scoring, and messaging.
+user-invocable: false
 ---
 
 ## Rental Law Essentials
@@ -14,15 +15,19 @@ description: This skill should be used when making any decision about Berlin ren
 
 ## Berlin 2024 Mietspiegel (cold rent €/sqm, approximate medians)
 
-| District | ≤45sqm | 45–60sqm | 60–90sqm | >90sqm |
-|----------|--------|----------|----------|--------|
-| Mitte | 17.2 | 15.8 | 14.9 | 14.1 |
-| Prenzlauer Berg | 16.1 | 14.9 | 14.0 | 13.2 |
-| Friedrichshain | 15.4 | 14.3 | 13.5 | 12.8 |
-| Kreuzberg | 14.8 | 13.7 | 13.0 | 12.3 |
-| Neukölln | 12.9 | 12.1 | 11.5 | 10.9 |
-| Charlottenburg | 14.5 | 13.5 | 12.8 | 12.0 |
-| Schöneberg | 13.8 | 12.9 | 12.2 | 11.5 |
+Same values as `scripts/mietspiegel.ts`, which computes the scores; a test keeps the two equal.
+
+| District | Median |
+|----------|--------|
+| Mitte | 15.5 |
+| Prenzlauer Berg | 14.8 |
+| Friedrichshain | 14.2 |
+| Kreuzberg | 13.9 |
+| Neukölln | 11.8 |
+| Charlottenburg | 14.0 |
+| Schöneberg | 13.5 |
+| Tempelhof | 11.2 |
+| Any other district | 13.0 |
 
 **Price >35% below median = suspicious. Price >50% below median = almost certainly scam.**
 

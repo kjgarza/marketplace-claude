@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { assessListing, deriveExternalId } from "../assess.ts";
+import { installTestConfig } from "./test-config.ts";
 import { AD_NOLLENDORF, TEST_CONFIG } from "./fixtures/immoscout-fixtures.ts";
 
 const NOW = new Date("2026-07-07T12:00:00Z");
@@ -41,6 +42,7 @@ describe("assess.ts --json-file / --stdin", () => {
 
   test("reads the listing from a file, so no shell quoting is involved", async () => {
     const dir = mkdtempSync(join(tmpdir(), "berlin-flats-assess-"));
+    installTestConfig(dir);
     try {
       const file = join(dir, "listing.json");
       writeFileSync(file, JSON.stringify(listing));
@@ -54,6 +56,7 @@ describe("assess.ts --json-file / --stdin", () => {
 
   test("reads the listing from stdin", async () => {
     const dir = mkdtempSync(join(tmpdir(), "berlin-flats-assess-"));
+    installTestConfig(dir);
     try {
       const proc = Bun.spawn(["bun", script, "--stdin"], { env: { ...process.env, BERLIN_FLATS_STATE_DIR: dir }, stdin: new Blob([JSON.stringify(listing)]), stdout: "pipe", stderr: "pipe" });
       const out = JSON.parse(await new Response(proc.stdout).text());
