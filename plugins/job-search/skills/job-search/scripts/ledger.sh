@@ -18,6 +18,9 @@
 #     < approved < submitted < interviewing < offer < rejected = passed = expired.
 #     A request that would move it back or sideways is ignored (other fields still apply)
 #     and reported on stderr.
+#     One exception: a job marked passed or expired can be reopened by a deliberate move to
+#     preparing or any later status (e.g. the user skipped it, then applied). discovered and
+#     scored never reopen it, so an automatic rescore leaves it alone. rejected is final.
 #   - A new job gets status "discovered" unless one is given, and discovered/updated dates.
 #
 # Writes go to a temp file, the previous ledger is copied to <file>.bak, then the temp
@@ -111,6 +114,7 @@ case "$CMD" in
          elif $ns == null then ($os // "discovered")
          elif $os == null then $ns
          elif $r[$os] == null then $os
+         elif ($os == "passed" or $os == "expired") and $r[$ns] >= 2 and $ns != "passed" and $ns != "expired" then $ns
          elif $r[$ns] > $r[$os] then $ns
          else $os end) as $status
       | .jobs[$url] = ({discovered: $d} + ($old // {}) + ($patch | del(.status))

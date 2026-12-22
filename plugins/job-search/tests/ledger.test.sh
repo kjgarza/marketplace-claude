@@ -50,6 +50,24 @@ bash "$LEDGER" "$F" upsert "$A" status=prepared >/dev/null 2>&1
 bash "$LEDGER" "$F" upsert "$A" status=passed >/dev/null
 bash "$LEDGER" "$F" upsert "$A" status=scored >/dev/null 2>&1
 [[ "$(field "$A" status)" == "passed" ]] && ok "passed is not overwritten by scored" || fail "passed is not overwritten by scored"
+# reopening passed/expired, later stages stay forward-only
+C="https://jobs.example.test/c"; D="https://jobs.example.test/d"; E="https://jobs.example.test/e"
+trans() { # trans <url> <from> <to> <expected> <name>
+  bash "$LEDGER" "$F" upsert "$1" status="$2" >/dev/null 2>&1
+  bash "$LEDGER" "$F" upsert "$1" status="$3" >/dev/null 2>&1
+  [[ "$(field "$1" status)" == "$4" ]] && ok "$5" || fail "$5 (got $(field "$1" status))"
+}
+trans "$C" passed submitted submitted "passed -> submitted is allowed"
+trans "$D" passed prepared prepared "passed -> prepared is allowed"
+trans "$E" expired submitted submitted "expired -> submitted is allowed"
+trans "$C/2" passed scored passed "passed -> scored is refused"
+trans "$C/3" passed discovered passed "passed -> discovered is refused"
+trans "$C/4" submitted scored submitted "submitted -> scored is refused"
+trans "$C/5" rejected submitted rejected "rejected -> submitted is refused"
+trans "$C/6" offer interviewing offer "offer -> interviewing is refused"
+trans "$C/7" interviewing submitted interviewing "interviewing -> submitted is refused"
+trans "$C/8" prepared preparing prepared "prepared -> preparing is refused"
+trans "$C/9" interviewing offer offer "interviewing -> offer still moves forward"
 bash "$LEDGER" "$F" upsert "$B" status=nonsense >/dev/null 2>&1; rc=$?
 [[ $rc -eq 2 && "$(field "$B" status)" == "discovered" ]] && ok "unknown status is rejected" || fail "unknown status is rejected"
 
