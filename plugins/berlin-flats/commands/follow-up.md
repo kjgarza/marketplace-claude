@@ -25,7 +25,7 @@ Present a table: id | title | verdict | days_in_state | warm_rent | URL.
 
 Walk the listings oldest-first and suggest per state (thresholds: Berlin landlords answer within a few days or not at all, so nudge once after 4+ days; a viewing without an application within 2 days loses the flat):
 
-- **contacted, days_in_state ≥ 4** → offer a nudge: invoke `scribe` with `mode: nudge`. On send, keep verdict `contacted` (a nudge is not a state change).
+- **contacted, days_in_state ≥ 4** → offer a nudge: invoke `scribe` with `mode: nudge` (every `scribe` call includes `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path). On send, keep verdict `contacted` (a nudge is not a state change).
 - **contacted, got a viewing invitation** (ask the user) → `set-verdict.ts --id <id> --verdict viewing`, then offer `scribe` `mode: viewing_confirm`.
 - **viewing, days_in_state ≥ 1** → recommend running `/berlin-flats:prepare-application <id>` to submit the application; on confirmation set verdict `applied`.
 - **applied, days_in_state ≥ 7** → offer a polite status inquiry (`scribe` `mode: nudge`).

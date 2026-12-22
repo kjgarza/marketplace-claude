@@ -36,7 +36,7 @@ and pick the listing with `id == $1`. If no id was given, show the `compare` out
 
 ## Step 3 — Cover letter
 
-Invoke the `scribe` agent with the listing JSON and `mode: application`. Include in the prompt which dossier documents are ready (from Step 1) so the letter can reference them truthfully.
+Invoke the `scribe` agent with the listing JSON, `mode: application` and `plugin_root: $CLAUDE_PLUGIN_ROOT` (the resolved absolute path). Include in the prompt which dossier documents are ready (from Step 1) so the letter can reference them truthfully.
 
 ## Step 4 — Package checklist
 
