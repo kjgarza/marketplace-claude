@@ -26,7 +26,7 @@ The plan lists, per portal, its extraction `recipe` and its **tiers in order**:
 2. `mirror` (Immowelt and ImmoScout24): the same searches rebuilt from the config postcodes, as `entries` with URLs. Immowelt: searches of up to 6 postcodes. ImmoScout24: one drawn-area search over all mapped postcodes.
 3. `built`: one search per configured district, as `entries` with URLs.
 
-Per portal, try the tiers in order and **stop at the first tier that yields at least one page with status `ok`**. Fall through to the next tier when the tier is blocked, has no saved searches, or all its pages are `empty`. Report which tier each portal used and why earlier tiers were skipped. If `unmapped_postcodes` is listed, name those postcodes: the mirror tier does not cover them.
+Per portal, try the tiers in order and **stop at the first tier that yields at least one page with status `ok`**. Fall through to the next tier when the tier is blocked, has no saved searches, or all its pages are `empty`. Report which tier each portal used and why earlier tiers were skipped. If `unmapped_postcodes` is listed, name those postcodes: the mirror tier does not cover them. If a portal falls through to the `built` tier and `unmapped_districts` is listed, warn that those districts were not searched there.
 
 Prepare the inbox: `$BERLIN_FLATS_STATE_DIR/inbox/` (default `~/.claude/berlin-flats/inbox/`).
 

@@ -296,6 +296,12 @@ describe("tiered plan: saved searches first, then the mirror, then the built URL
     expect(plan[0].tiers.map((t) => t.tier)).toEqual(["saved", "mirror"]);
   });
 
+  test("districts the built tier cannot search are listed per portal", () => {
+    const plan = buildTieredPlan(planCfg({ districts: ["Schöneberg", "Wedding"] }));
+    expect(plan.map((p) => p.unmapped_districts)).toEqual([["Wedding"], ["Wedding"], undefined]);
+    expect(buildTieredPlan(planCfg({ districts: ["Schöneberg"] }))[0].unmapped_districts).toBeUndefined();
+  });
+
   test("argument narrows the portals", () => {
     expect(buildTieredPlan(cfg, ["immoscout24"]).map((p) => p.portal)).toEqual(["immoscout24"]);
   });

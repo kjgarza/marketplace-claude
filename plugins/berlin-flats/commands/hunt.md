@@ -25,6 +25,8 @@ After the hunt completes, present results in a table:
 | # | Title | District | Cold Rent | Rooms | sqm | Scam Score | URL |
 |---|-------|----------|-----------|-------|-----|------------|-----|
 
+Always repeat any `WARNING: not searched` line from the output: those districts from the settings were not covered.
+
 If no results were found:
 1. Check if the scraper returned HTML with a focused `bun test` case or a temporary Bun smoke script that imports `./scripts/scrape.ts`.
 2. Report the tier used and HTML length

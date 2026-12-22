@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { PluginConfig, SearchCriteria } from "./types.ts";
 import { DEFAULT_NEAR_MISS_RENT_PCT, DEFAULT_NEAR_MISS_SIZE_PCT } from "./prefs.ts";
-import { searchUrls as immoscoutUrls } from "./sources/http-immoscout24.ts";
+import { searchUrls as immoscoutUrls, unsearchedDistricts as immoscoutUnsearched } from "./sources/http-immoscout24.ts";
 import { immoscoutMirrorUrl } from "./is24-shape.ts";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -34,7 +34,7 @@ export interface PlanEntry { portal: BrowserPortal; district: string | null; url
 export type Tier = "saved" | "mirror" | "built";
 export interface SavedTier { tier: "saved"; page: string; open_recipe: string }
 export interface UrlTier { tier: "mirror" | "built"; entries: PlanEntry[] }
-export interface PortalPlan { portal: BrowserPortal; recipe: string; tiers: (SavedTier | UrlTier)[]; unmapped_postcodes?: string[] }
+export interface PortalPlan { portal: BrowserPortal; recipe: string; tiers: (SavedTier | UrlTier)[]; unmapped_postcodes?: string[]; unmapped_districts?: string[] }
 
 // The portals' saved-search pages (logged-in Chrome). The opener recipe lists and opens the searches.
 const SAVED_SEARCH_PAGES: Partial<Record<BrowserPortal, string>> = {
@@ -167,18 +167,22 @@ export function buildTieredPlan(cfg: PluginConfig, only: string[] = []): PortalP
     const page = SAVED_SEARCH_PAGES[portal];
     if (page) tiers.push({ tier: "saved", page, open_recipe: savedOpenRecipePath(portal) });
     let unmapped: string[] | undefined;
+    // Only the built tier searches by district.
+    let unmappedDistricts: string[] = [];
     if (portal === "immoscout24") {
+      unmappedDistricts = immoscoutUnsearched(cfg.search);
       const m = immoscoutMirrorUrl(cfg.search);
       unmapped = m.unmapped;
       if (m.url) tiers.push({ tier: "mirror", entries: [{ portal, district: m.label, url: m.url, recipe: recipePath(portal) }] });
     } else if (portal === "immowelt") {
+      unmappedDistricts = (cfg.search.districts ?? []).filter((d) => !IMMOWELT_LOCATIONS[d]);
       const m = immoweltMirrorUrls(cfg.search);
       unmapped = m.unmapped;
       if (m.urls.length) tiers.push({ tier: "mirror", entries: m.urls.map((u) => ({ portal, district: u.label, url: u.url, recipe: recipePath(portal) })) });
     }
     const b = built.filter((e) => e.portal === portal);
     if (b.length) tiers.push({ tier: "built", entries: b });
-    return { portal, recipe: recipePath(portal), tiers, ...(unmapped?.length ? { unmapped_postcodes: unmapped } : {}) };
+    return { portal, recipe: recipePath(portal), tiers, ...(unmapped?.length ? { unmapped_postcodes: unmapped } : {}), ...(unmappedDistricts.length ? { unmapped_districts: unmappedDistricts } : {}) };
   });
 }
 
