@@ -328,6 +328,21 @@ export function setVerdict(id: number, verdict: string, reason: string | null = 
   });
 }
 
+export function getListing(id: number): Listing | null {
+  return getDb().query('SELECT * FROM listings WHERE id=$id').get({ $id: id }) as Listing | null;
+}
+
+/** Undo: put verdict, reason and timestamp back exactly as they were. */
+export function restoreVerdict(id: number, before: { verdict: string; reject_reason: string | null; verdict_at: string | null }): void {
+  const db = getDb();
+  db.query('UPDATE listings SET verdict=$verdict, reject_reason=$reason, verdict_at=$at WHERE id=$id')
+    .run({ $verdict: before.verdict, $reason: before.reject_reason, $at: before.verdict_at, $id: id });
+  db.query('INSERT INTO events (event_type, payload) VALUES ($type, $payload)').run({
+    $type: 'verdict_undo',
+    $payload: JSON.stringify({ id, verdict: before.verdict }),
+  });
+}
+
 export function getByVerdicts(verdicts: string[]): Listing[] {
   if (verdicts.length === 0) return [];
   const placeholders = verdicts.map((_, i) => `$v${i}`).join(', ');
@@ -373,6 +388,11 @@ export function recordRun(run: RunRecord): number {
 export function getLastSuccessfulRunAt(portal: string): Date | null {
   const row = getDb().query("SELECT ts FROM runs WHERE portal=$portal AND status='ok' ORDER BY id DESC LIMIT 1").get({ $portal: portal } as never) as { ts?: string } | null;
   return row?.ts ? new Date(row.ts.replace(' ', 'T') + 'Z') : null;
+}
+
+/** The newest run of every portal, for the board's "last checked" line. */
+export function getLatestRuns(): RunRecord[] {
+  return getDb().query('SELECT * FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY portal) ORDER BY portal').all() as RunRecord[];
 }
 
 export function getRunUrls(runId: number): Array<{ url: string; page: number; cards: number; new: number; already_seen: number }> {

@@ -5,15 +5,8 @@
 //   bun scripts/set-verdict.ts --id 12 --verdict rejected --reason "Wedding, too far"
 //   bun scripts/set-verdict.ts --id 12 --verdict accepted
 import { setVerdict } from './db.ts';
+import { ALLOWED_VERDICTS } from './verdicts.ts';
 
-// Verdicts a human may set via this CLI. `review`/`filtered` are intentionally
-// omitted — they're transient scoring buckets the scraper assigns, not manual
-// decisions. Keep in sync with the usage string below.
-const ALLOWED_VERDICTS = [
-  'accepted', 'rejected', 'snoozed', 'contacted',
-  'viewing', 'applied', 'offer', 'dead',
-  'pending', 'block',
-] as const;
 const USAGE = `Usage: set-verdict.ts --id <n> --verdict <${ALLOWED_VERDICTS.join('|')}> [--reason "..."]`;
 
 function arg(name: string): string | null {
