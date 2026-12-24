@@ -1,7 +1,7 @@
 ---
 name: triage
 description: Review pending and review-band flat listings. Auto-adjudicates review-band listings with the scam-judge agent, then opens a local web page to accept, reject, snooze or contact each. Use to see the flats and act on them.
-allowed-tools: Bash, Read, Agent
+allowed-tools: Bash, Read, Write, Agent
 ---
 
 Resolve Bun once:
@@ -40,31 +40,15 @@ Start the board as a background command (`run_in_background: true`); it keeps se
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/board.ts
 ```
 
-It opens `http://127.0.0.1:4747` in the browser: flats ranked by fit, with Accept, Reject, Snooze, Mark contacted and undo. Each click is saved straight to the database. Give the user the address and do not ask about listings one by one. If the port is taken by another program, add `--port <n>`.
+It opens `http://127.0.0.1:4747` in the browser: **Today** lists the shortlisted flats with a step due, **To review** the new ones ranked by fit, with Accept, Reject, Snooze, Mark contacted and undo. Each click is saved straight to the database. Give the user the address and do not ask about listings one by one. If the port is taken by another program, add `--port <n>`.
 
 ## Step 3 — Contact messages
 
-The page cannot write messages; its **Copy message request** button gives the user a sentence to paste here. On such a request, load the listing:
-
-```bash
-cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/queue.ts listing <id>
-```
-
-Then invoke the `scribe` agent to draft a message (provide the listing JSON and `plugin_root: $CLAUDE_PLUGIN_ROOT`, the resolved absolute path). The settings path for `scribe` is the output of:
-
-```bash
-cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/config.ts --path
-```
-
-Pass it as `config_path`. If the command fails, stop and point the user to `/berlin-flats:init`. Set the verdict to `contacted` only once the user says they sent it:
-
-```bash
-cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/set-verdict.ts --id <id> --verdict contacted
-```
+When the user says they are done with the board, follow Steps 1 and 2 of `$CLAUDE_PLUGIN_ROOT/commands/follow-up.md` in this same turn: they write the missing messages for the flats just accepted and save them to the board. Then tell the user that the drafts are under **Today** and **Shortlist**.
 
 ## Step 4 — Calibration
 
-When the user says they are done, run the feedback loop and surface its suggestions:
+After that, run the feedback loop and surface its suggestions:
 
 ```bash
 cd $CLAUDE_PLUGIN_ROOT && "$BUN_BIN" scripts/calibrate.ts

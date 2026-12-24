@@ -122,7 +122,7 @@ export function getDb(dbPath = resolveDbPath()): SqliteDb {
   ensureColumn(_db, 'listings', 'reject_reason', 'TEXT');
   // Migration: verdict_at timestamps pipeline state changes (contacted/viewing/applied/…)
   ensureColumn(_db, 'listings', 'verdict_at', 'TEXT');
-  for (const col of ['postcode', 'channel', 'category', 'first_seen_at', 'last_seen_at', 'completeness', 'detail_fetched_at']) {
+  for (const col of ['postcode', 'channel', 'category', 'first_seen_at', 'last_seen_at', 'completeness', 'detail_fetched_at', 'nudged_at', 'viewing_at', 'draft']) {
     ensureColumn(_db, 'listings', col, 'TEXT');
   }
   ensureColumn(_db, 'runs', 'channel', 'TEXT');
@@ -317,11 +317,13 @@ export function countQualifying(cfg: PluginConfig = loadConfig()): number {
   return rows.filter((r) => evaluatePrefs(r, cfg.search).status === 'match').length;
 }
 
-export function setVerdict(id: number, verdict: string, reason: string | null = null): void {
+/** A new stage starts clean: the old draft and nudge belong to the stage before. */
+export function setVerdict(id: number, verdict: string, reason: string | null = null, viewingAt: string | null = null): void {
   const db = getDb();
   db.query(
-    "UPDATE listings SET verdict=$verdict, reject_reason=$reason, verdict_at=datetime('now') WHERE id=$id"
-  ).run({ $verdict: verdict, $reason: reason, $id: id });
+    `UPDATE listings SET verdict=$verdict, reject_reason=$reason, verdict_at=datetime('now'),
+       viewing_at=$viewing, nudged_at=NULL, draft=NULL WHERE id=$id`
+  ).run({ $verdict: verdict, $reason: reason, $viewing: viewingAt, $id: id });
   db.query('INSERT INTO events (event_type, payload) VALUES ($type, $payload)').run({
     $type: 'verdict',
     $payload: JSON.stringify({ id, verdict, reason }),
@@ -332,11 +334,48 @@ export function getListing(id: number): Listing | null {
   return getDb().query('SELECT * FROM listings WHERE id=$id').get({ $id: id }) as Listing | null;
 }
 
-/** Undo: put verdict, reason and timestamp back exactly as they were. */
-export function restoreVerdict(id: number, before: { verdict: string; reject_reason: string | null; verdict_at: string | null }): void {
+// Far above any real message; stops a wrong file from landing in the database.
+const MAX_DRAFT_CHARS = 5000;
+
+export function saveDraft(id: number, text: string): void {
+  const draft = text.trim();
+  if (draft.length > MAX_DRAFT_CHARS) throw new Error(`draft is longer than ${MAX_DRAFT_CHARS} characters`);
+  getDb().query('UPDATE listings SET draft=$draft WHERE id=$id').run({ $draft: draft || null, $id: id });
+}
+
+/** The user sent the message for the current stage. A first message moves the flat to `contacted`. */
+export function recordSent(id: number): 'contacted' | 'nudged' {
+  const verdict = getListing(id)?.verdict;
+  if (verdict === 'viewing' || verdict === 'offer') throw new Error(`no message is expected at stage ${verdict}`);
+  if (verdict !== 'contacted' && verdict !== 'applied') {
+    setVerdict(id, 'contacted');
+    return 'contacted';
+  }
   const db = getDb();
-  db.query('UPDATE listings SET verdict=$verdict, reject_reason=$reason, verdict_at=$at WHERE id=$id')
-    .run({ $verdict: before.verdict, $reason: before.reject_reason, $at: before.verdict_at, $id: id });
+  db.query("UPDATE listings SET nudged_at=datetime('now'), draft=NULL WHERE id=$id").run({ $id: id });
+  db.query('INSERT INTO events (event_type, payload) VALUES ($type, $payload)').run({ $type: 'nudged', $payload: JSON.stringify({ id }) });
+  return 'nudged';
+}
+
+export interface StageSnapshot {
+  verdict: string; reject_reason: string | null; verdict_at: string | null;
+  nudged_at: string | null; viewing_at: string | null; draft: string | null;
+}
+
+export const stageOf = (l: Listing): StageSnapshot => ({
+  verdict: l.verdict ?? 'pending', reject_reason: l.reject_reason ?? null, verdict_at: l.verdict_at ?? null,
+  nudged_at: l.nudged_at ?? null, viewing_at: l.viewing_at ?? null, draft: l.draft ?? null,
+});
+
+/** Undo: put the stage back exactly as it was. */
+export function restoreVerdict(id: number, before: StageSnapshot): void {
+  const db = getDb();
+  db.query(`UPDATE listings SET verdict=$verdict, reject_reason=$reason, verdict_at=$at,
+      nudged_at=$nudged, viewing_at=$viewing, draft=$draft WHERE id=$id`)
+    .run({
+      $verdict: before.verdict, $reason: before.reject_reason, $at: before.verdict_at,
+      $nudged: before.nudged_at, $viewing: before.viewing_at, $draft: before.draft, $id: id,
+    });
   db.query('INSERT INTO events (event_type, payload) VALUES ($type, $payload)').run({
     $type: 'verdict_undo',
     $payload: JSON.stringify({ id, verdict: before.verdict }),

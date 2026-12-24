@@ -75,6 +75,12 @@ export interface Listing {
   verdict_at?: string | null;
   raw_json?: string | null;
   reject_reason?: string | null;
+  /** When the follow-up for the current stage was sent. Cleared when the stage changes. */
+  nudged_at?: string | null;
+  /** YYYY-MM-DD of the viewing. */
+  viewing_at?: string | null;
+  /** Message to the landlord, written but not sent. Cleared once sent or when the stage changes. */
+  draft?: string | null;
   image_urls?: string[];
   /** Search card from a "Weitere Treffer in angrenzenden Regionen" section: outside the searched area. Not persisted. */
   spillover?: boolean;

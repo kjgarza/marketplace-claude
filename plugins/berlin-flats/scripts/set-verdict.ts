@@ -4,10 +4,12 @@
 // Usage:
 //   bun scripts/set-verdict.ts --id 12 --verdict rejected --reason "Wedding, too far"
 //   bun scripts/set-verdict.ts --id 12 --verdict accepted
+//   bun scripts/set-verdict.ts --id 12 --verdict viewing --viewing-date 2027-03-04
 import { setVerdict } from './db.ts';
 import { ALLOWED_VERDICTS } from './verdicts.ts';
+import { isoDate } from './next-step.ts';
 
-const USAGE = `Usage: set-verdict.ts --id <n> --verdict <${ALLOWED_VERDICTS.join('|')}> [--reason "..."]`;
+const USAGE = `Usage: set-verdict.ts --id <n> --verdict <${ALLOWED_VERDICTS.join('|')}> [--reason "..."] [--viewing-date YYYY-MM-DD]`;
 
 function arg(name: string): string | null {
   const i = process.argv.indexOf(`--${name}`);
@@ -32,5 +34,11 @@ if (!ALLOWED_VERDICTS.includes(verdict as (typeof ALLOWED_VERDICTS)[number])) {
   process.exit(1);
 }
 
-setVerdict(id, verdict, reason);
+const viewingDate = arg('viewing-date');
+if (viewingDate && (verdict !== 'viewing' || !isoDate(viewingDate))) {
+  console.error(`--viewing-date takes YYYY-MM-DD and goes with --verdict viewing\n${USAGE}`);
+  process.exit(1);
+}
+
+setVerdict(id, verdict, reason, viewingDate);
 console.log(JSON.stringify({ id, verdict, reason: reason || null }));

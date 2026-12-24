@@ -57,7 +57,7 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 | `/berlin-flats:triage` | Opens the triage board: accept, reject, snooze or mark contacted | Yes (`scam-judge`) |
 | `/berlin-flats:assess <id or url>` | Full report on one flat: fit, scam, Mietspiegel delta, qualitative checks | Yes |
 | `/berlin-flats:prepare-application <id>` | Checks your documents are present and fresh, drafts a cover letter | Yes (`scribe`) |
-| `/berlin-flats:follow-up` | Reviews contacted/viewing/applied flats and drafts nudges for stale ones | Yes (`scribe`) |
+| `/berlin-flats:follow-up [id]` | Writes the missing messages for shortlisted flats, saves them to the board and records what was sent or answered | Yes (`scribe`) |
 
 ## Agents
 
@@ -150,6 +150,7 @@ bun scripts/queue.ts pending     # what is waiting for you
 bun scripts/queue.ts rank        # the same, ordered by fit score
 bun scripts/queue.ts pipeline    # flats you have contacted or applied to
 bun scripts/status.ts            # where the search stands against your goal; fetches nothing
+bun scripts/contact.ts todo      # shortlisted flats that still need a message
 bun scripts/dossier.ts           # are your application documents ready?
 ```
 
@@ -170,11 +171,33 @@ price-outlier scam rule is skipped for these portals because municipal rents are
 ### Triage board
 
 `/berlin-flats:triage` (or `bun scripts/board.ts`) serves one page on this machine only and opens
-it: **To review** (ranked by fit, with Matches / Near misses / Incomplete filters), **Shortlist**
+it: **Today** (shortlisted flats with a step due), **To review** (ranked by fit, with Matches / Near misses / Incomplete filters), **Shortlist**
 (change the stage from accepted to offer), **Snoozed** and **Rejected**. Every click is saved to
 the database; **Undo** restores the previous verdict. Keys: `j`/`k` move, `a` accept, `r` reject,
-`s` snooze, `c` contacted, `u` undo, `o` open the ad. The page cannot write messages: **Copy
-message request** gives you a sentence to paste into Claude Code.
+`s` snooze, `c` contacted, `u` undo, `o` open the ad.
+
+### Contacting landlords
+
+Every shortlisted flat has one next step and a date it is due, so none can sit forgotten:
+
+| Stage | Next step | Due |
+|---|---|---|
+| accepted | Contact or drop | 2 days after accepting, or `goal.apply_from` if later |
+| contacted | Nudge once | 4 days after the message |
+| contacted, nudged | Close as no reply | 4 days after the nudge |
+| viewing | Apply or drop | the day after the viewing |
+| applied | Ask about the status | 7 days after applying or last asking |
+| offer | Answer it | at once |
+
+1. `/berlin-flats:follow-up` writes the missing messages (triage does it too, when you are done) and
+   saves them to the board.
+2. **Contact** on the board shows the message to edit, copies it and opens the ad. You send it, by
+   portal form, e-mail or phone.
+3. The board asks "Did you send it?". **Yes** records the date and sets the next step.
+4. Record the answer with one click: **Got a viewing**, **They said no**, **I applied**.
+
+Nothing is sent for you, and replies are not read from your mailbox. The rule lives in
+`scripts/next-step.ts`; the board, `status.ts` and the agents all use it.
 
 ### Chrome hunt (`/berlin-flats:hunt-browser`)
 

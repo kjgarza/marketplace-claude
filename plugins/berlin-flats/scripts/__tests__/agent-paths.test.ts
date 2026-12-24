@@ -14,7 +14,7 @@ const AGENTS: Record<string, string[]> = {
   "agents/scam-judge.md": ["skills/scam-patterns/SKILL.md", "skills/berlin-context/SKILL.md"],
   "agents/scribe.md": ["skills/message-tone/SKILL.md", "skills/berlin-context/SKILL.md"],
   "agents/flat-hunter.md": ["agents/scam-judge.md", "commands/hunt-browser.md"],
-  "agents/flat-owner.md": ["agents/scribe.md", "skills/message-tone/SKILL.md", "skills/berlin-context/SKILL.md"],
+  "agents/flat-owner.md": [],
   "agents/scout-recon.md": ["references/recon-checklist.md", "references/portal-profile-schema.md"],
 };
 
@@ -62,7 +62,9 @@ describe("agent file references (#64)", () => {
 
   test("scribe reads the user's settings, and every command that calls it passes config_path", () => {
     expect(read("agents/scribe.md")).toContain("`config_path`");
-    for (const c of ["triage", "follow-up", "prepare-application", "assess"]) {
+    // triage has its messages written by follow-up.
+    expect(read("commands/triage.md")).toContain("$CLAUDE_PLUGIN_ROOT/commands/follow-up.md");
+    for (const c of ["follow-up", "prepare-application", "assess"]) {
       const body = read(`commands/${c}.md`);
       expect(body).toContain("scripts/config.ts --path");
       expect(body).toContain("`config_path`");
