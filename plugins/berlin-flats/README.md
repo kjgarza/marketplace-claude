@@ -70,6 +70,11 @@ next?". Its goal is your `config.toml`: be in a flat that meets `[search]` by `m
 reads `scripts/status.ts`, takes at most one step (it can run the plain-HTTP hunt, never Chrome) and
 asks at most one decision. Nothing schedules it.
 
+It runs only the plugin's own commands. When none of them answers its question it says so instead of
+writing code, which tells you what to add next. Its memory is `journal.md`, next to your settings:
+the open question, what you answered, what it tried and which commands were missing. Counts and flat
+details are left out, because the commands give fresh ones.
+
 | Agent | Model | Role |
 |---|---|---|
 | `flat-owner` | sonnet | Works towards a lease: reads your settings, `status.ts` and its journal, picks one next step, asks at most one decision |

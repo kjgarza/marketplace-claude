@@ -40,10 +40,14 @@ function rawOf(l: Listing): Record<string, unknown> {
   try { return JSON.parse(l.raw_json || "{}") ?? {}; } catch { return {}; }
 }
 
-/** "01.03.2027" → "2027-03-01", "sofort" → today. Anything else is unknown, never passed on. */
+/**
+ * "01.03.2027" → "2027-03-01", "sofort" → today. Anything else is unknown, never passed on.
+ * Falls back to "ab sofort" / "ab 01.03.2027" in the title: some portals say it nowhere else.
+ */
 export function availableOn(l: Listing, now: Date): string | null {
-  const v = rawOf(l).available_from;
-  if (typeof v !== "string") return null;
+  const stated = rawOf(l).available_from;
+  const v = typeof stated === "string" ? stated : l.title?.match(/\bab\s+(sofort\b|\d{2}\.\d{2}\.\d{4})/i)?.[1];
+  if (!v) return null;
   if (/^sofort$/i.test(v.trim())) return now.toISOString().slice(0, 10);
   const m = v.trim().match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;

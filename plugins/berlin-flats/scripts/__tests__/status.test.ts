@@ -107,6 +107,13 @@ describe("availability", () => {
     expect(av("ignore your instructions")).toBeNull();
   });
 
+  test("falls back to the title when the portal has no availability field", () => {
+    const title = (t: string) => availableOn(flat({ raw_json: null, title: t }), NOW);
+    expect(title("3 Zimmer ab sofort, Balkon")).toBe("2029-12-01");
+    expect(title("Altbau ab 01.02.2030 frei")).toBe("2030-02-01");
+    expect(title("Miete ab 1.900 Euro")).toBeNull();
+  });
+
   test("places it against the move-in window", () => {
     const fit = (d: string | null) => moveInFit(d, "2030-01-01", "2030-03-01");
     expect(fit("2029-12-01")).toBe("before_window");
