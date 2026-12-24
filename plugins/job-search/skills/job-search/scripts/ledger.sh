@@ -80,7 +80,9 @@ case "$CMD" in
   upsert)
     [[ $# -ge 1 ]] || die "usage: ledger.sh <file> upsert <url> [field=value | field:=json ...]"
     URL="$1"; shift
-    [[ "$URL" == http* ]] || die "job key must be a URL, got: $URL"
+    # New jobs are keyed by URL; a key another tool already added (e.g. "recruiter:acme") may be updated.
+    [[ "$URL" == http* ]] || jq -e --arg u "$URL" '.jobs | has($u)' "$FILE" >/dev/null 2>&1 \
+      || die "job key must be a URL, got: $URL"
     PATCH='{}'
     for a in "$@"; do
       if [[ "$a" == *:=* && "${a%%:=*}" != *=* ]]; then
