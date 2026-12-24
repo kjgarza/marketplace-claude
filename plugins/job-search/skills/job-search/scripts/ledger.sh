@@ -21,6 +21,8 @@
 #     One exception: a job marked passed or expired can be reopened by a deliberate move to
 #     preparing or any later status (e.g. the user skipped it, then applied). discovered and
 #     scored never reopen it, so an automatic rescore leaves it alone. rejected is final.
+#   - applied_on, last_contact_on, last_reply_on and follow_up_on must be a real YYYY-MM-DD date,
+#     or null to clear them. They are never filled in automatically.
 #   - A new job gets status "discovered" unless one is given, and discovered/updated dates.
 #
 # Writes go to a temp file, the previous ledger is copied to <file>.bak, then the temp
@@ -92,6 +94,13 @@ case "$CMD" in
         die "bad argument (want field=value or field:=json): $a"
       fi
     done
+    BAD="$(jq -r '
+      [to_entries[] | select(.key | IN("applied_on", "last_contact_on", "last_reply_on", "follow_up_on"))
+       | select(.value != null)
+       # The round trip through mktime catches dates that do not exist, such as 2026-02-31.
+       | select(.value as $v | (try ($v | strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch null) != $v)
+       | .key] | join(", ")' <<<"$PATCH")"
+    [[ -z "$BAD" ]] || die "not a YYYY-MM-DD date: $BAD"
     REQ="$(jq -r '.status // empty' <<<"$PATCH")"
     if [[ -n "$REQ" ]]; then
       jq -e --argjson r "$RANKS" --arg s "$REQ" '$r[$s] != null' <<<null >/dev/null \

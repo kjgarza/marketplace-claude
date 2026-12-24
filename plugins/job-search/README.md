@@ -29,7 +29,15 @@ Only `skills/job-search/scripts/ledger.sh` writes the ledger (bash and `jq`). It
 bash skills/job-search/scripts/ledger.sh <leads_dir>/pipeline.json list
 ```
 
-Tests: `bash tests/ledger.test.sh` (from this plugin's directory).
+### What needs a follow-up?
+
+Tell the skill what you sent and when ("I applied to Acme today", "I wrote to Pat on Monday", "they asked for a call"), then ask "what needs a follow-up?" or run `/job-search status`. It lists applications quiet for 10 days or more, replies you haven't answered, packages you haven't sent, close deadlines and roles waiting for a yes or no, and ends with one next step. It drafts the nudge; you send it. Applications without a recorded date are listed separately, never guessed.
+
+```bash
+bash skills/job-search/scripts/status.sh <leads_dir>/pipeline.json --follow-up-days 10
+```
+
+Tests: `bash tests/ledger.test.sh` and `bash tests/status.test.sh` (from this plugin's directory).
 
 ## License
 
