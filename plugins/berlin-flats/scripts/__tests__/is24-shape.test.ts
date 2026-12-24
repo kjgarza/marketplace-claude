@@ -6,8 +6,7 @@ import { encodeShape, immoscoutMirrorUrl, postcodeOutlines, type Ring } from "..
 const cfg = testConfig();
 const data = postcodeOutlines();
 
-// The postcodes of the user's saved ImmoScout24 alert (19 drawn areas), in config order.
-const ALERT_19 = ["10783", "10825", "10827", "10823", "10777", "10963", "10961", "10997", "10999", "10965", "10407", "10247", "10585", "14057", "14059", "10625", "10627", "10587", "10717"];
+const SAMPLE_19 = cfg.search.postcodes!.slice(0, 19);
 
 // Decoder for the shape value: undo the URL-safe base64 mapping, split rings on ";", read polyline deltas.
 function decodeShape(shape: string): Ring[] {
@@ -33,22 +32,20 @@ describe("encodeShape", () => {
   });
 
   test("uses the URL-safe alphabet: no +, / or =", () => {
-    expect(encodeShape(ALERT_19.map((p) => data[p]))).toMatch(/^[A-Za-z0-9_.-]+$/);
+    expect(encodeShape(SAMPLE_19.map((p) => data[p]))).toMatch(/^[A-Za-z0-9_.-]+$/);
   });
 
-  // Vendored data is the official Berlin dataset (Amt für Statistik), not the TSB file the saved alert's
-  // shape was reproduced from, so the shape differs from the alert's (1704 chars, 271 points): pin ours.
-  test("19-postcode alert shape from the vendored outlines: n=19, pinned length and points", () => {
-    const rings = ALERT_19.map((p) => data[p]);
+  test("19-postcode shape from the vendored outlines: n=19, pinned length and points", () => {
+    const rings = SAMPLE_19.map((p) => data[p]);
     expect(encodeShape(rings).length).toBe(1724);
-    expect(rings.reduce((s, r) => s + r.length, 0)).toBe(274);
+    expect(rings.reduce((s, r) => s + r.length, 0)).toBe(272);
   });
 
   test("decoding returns 19 rings, each starting within ~0.01 degrees of the postcode's first vendored point", () => {
-    const rings = decodeShape(encodeShape(ALERT_19.map((p) => data[p])));
+    const rings = decodeShape(encodeShape(SAMPLE_19.map((p) => data[p])));
     expect(rings).toHaveLength(19);
     rings.forEach((ring, i) => {
-      const [lat, lng] = data[ALERT_19[i]][0];
+      const [lat, lng] = data[SAMPLE_19[i]][0];
       expect(Math.abs(ring[0][0] - lat)).toBeLessThan(0.01);
       expect(Math.abs(ring[0][1] - lng)).toBeLessThan(0.01);
     });
@@ -82,7 +79,7 @@ describe("immoscoutMirrorUrl", () => {
     expect(shape).toBe(encodeShape(cfg.search.postcodes!.map((p) => data[p])));
   });
 
-  test("filters and parameter order mirror the saved alert (3.0-, -2300.0, 81.0-)", () => {
+  test("filters and parameter order follow the config limits, near-miss margin included", () => {
     expect(q.split("&").slice(1)).toEqual(["numberofrooms=3.0-", "price=-2300.0", "livingspace=81.0-", "pricetype=rentpermonth"]);
   });
 

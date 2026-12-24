@@ -1,7 +1,7 @@
 // is24-shape.ts — ImmoScout24 "drawn area" search URL from config postcodes (issue #66, mirror tier).
 //
-// Format (recon/alerts/2026-12-18/notes.md, P4b/P4c; verified live):
-//   /Suche/shape/wohnung-mieten?shape=<value>&numberofrooms=3.0-&price=-2300.0&livingspace=81.0-&pricetype=rentpermonth
+// Format (verified live 2026-12-19):
+//   /Suche/shape/wohnung-mieten?shape=<value>&numberofrooms=<min>-&price=-<max>&livingspace=<min>-&pricetype=rentpermonth
 // <value> = base64 of Google-encoded polylines (precision 1e-5, lat/lng order, open ring), one per postcode,
 // the RAW polylines joined with ";" BEFORE base64; then "+" -> "_", "/" -> "-", "=" -> ".".
 // Outlines: scripts/data/berlin-postcodes.json (see data/SOURCES.md for source and licence).

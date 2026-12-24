@@ -47,16 +47,15 @@ const SAVED_SEARCH_PAGES: Partial<Record<BrowserPortal, string>> = {
 // "locale":"de","country":"DE"}, taking the entry labelled "<plz> (Berlin)"); 10963 and 12435 were
 // checked by page title. Ids are not ordered by postcode: look a new one up, never guess it.
 export const IMMOWELT_POSTCODES: Record<string, string> = {
-  "10247": "POCODE199", "10407": "POCODE309", "10585": "POCODE263", "10587": "POCODE221",
-  "10625": "POCODE269", "10627": "POCODE212", "10717": "POCODE918", "10777": "POCODE265",
-  "10783": "POCODE919", "10823": "POCODE211", "10825": "POCODE923", "10827": "POCODE267",
-  "10961": "POCODE372", "10963": "POCODE268", "10965": "POCODE222", "10997": "POCODE191",
+  "10245": "POCODE362", "10247": "POCODE199", "10249": "POCODE367", "10405": "POCODE202",
+  "10407": "POCODE309", "10435": "POCODE310", "10437": "POCODE311", "10585": "POCODE263",
+  "10587": "POCODE221", "10625": "POCODE269", "10627": "POCODE212", "10717": "POCODE918",
+  "10777": "POCODE265", "10779": "POCODE266", "10783": "POCODE919", "10823": "POCODE211",
+  "10825": "POCODE923", "10827": "POCODE267", "10829": "POCODE924", "10961": "POCODE372",
+  "10963": "POCODE268", "10965": "POCODE222", "10967": "POCODE223", "10997": "POCODE191",
   "10999": "POCODE213", "12161": "POCODE385", "12435": "POCODE185", "13347": "POCODE934",
-  "13353": "POCODE936", "14057": "POCODE197", "14059": "POCODE274",
-  // Seen in the same responses; tier C / off-Ring postcodes commented out in config.toml.
-  "10245": "POCODE362", "10249": "POCODE367", "10405": "POCODE202", "10435": "POCODE310",
-  "10437": "POCODE311", "10779": "POCODE266", "10829": "POCODE924", "10967": "POCODE223",
-  "13349": "POCODE935", "13351": "POCODE240",
+  "13349": "POCODE935", "13351": "POCODE240", "13353": "POCODE936", "14057": "POCODE197",
+  "14059": "POCODE274",
 };
 // Immowelt refused to save a search with 12 postcodes ("Suchgebiet zu groß") and saved 6, so a
 // mirror search holds at most 6, like the user's alerts.
