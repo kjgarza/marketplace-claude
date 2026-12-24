@@ -1,5 +1,5 @@
 ---
-description: Assess a flat listing (DB id or pasted URL) — fit score, scam score, Mietspiegel delta, plus a qualitative Berlin-rental report.
+description: Assess a flat listing (DB id or pasted URL) — fit score, scam score, Mietspiegel delta, plus a qualitative Berlin-rental report. Use for a full opinion on one flat; to go through all new flats use triage.
 argument-hint: "[listing-id | listing-url]"
 allowed-tools: Bash, Read, WebFetch
 ---

@@ -1,7 +1,7 @@
 {
   "name": "berlin-flats",
-  "version": "0.18.0",
-  "description": "Hunts Berlin rental flats across major portals including municipal housing, detects scams, ranks listings by fit score, tracks the application pipeline, and prepares application dossiers and messages.",
+  "version": "0.18.1",
+  "description": "Berlin flat hunter: searches Kleinanzeigen and municipal housing portals directly, and ImmoScout24, Immowelt and inberlinwohnen in your own Chrome. Detects scams, ranks listings by fit score, tracks the application pipeline, and prepares application dossiers and messages.",
   "author": {
     "name": "Kristian Garza",
     "email": "kj.garza@gmail.com"

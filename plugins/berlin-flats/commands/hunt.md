@@ -1,7 +1,7 @@
 ---
 name: hunt
-description: Search Berlin rental portals for flats matching your criteria, then open the triage board with the results. Use when you want to search for flats now.
-argument-hint: "[--portals=kleinanzeigen]"
+description: Search the portals that need no browser (Kleinanzeigen, degewo, GESOBAU, WBM), then open the triage board. Use for a quick search. For ImmoScout24, Immowelt or saved-search alerts use hunt-browser; for all portals at once use the flat-hunter agent.
+argument-hint: "[--portal kleinanzeigen,wbm]"
 allowed-tools: Bash, Read, Write, Agent
 ---
 
@@ -17,7 +17,7 @@ cd $CLAUDE_PLUGIN_ROOT && ls node_modules 2>/dev/null || bun install
 Then run the hunt:
 
 ```bash
-cd $CLAUDE_PLUGIN_ROOT && bun scripts/hunt.ts 2>&1
+cd $CLAUDE_PLUGIN_ROOT && bun scripts/hunt.ts $ARGUMENTS 2>&1
 ```
 
 After the hunt completes, report in a few lines how many new flats each group got and name any portal that failed. Do not print the listings: the board shows them.

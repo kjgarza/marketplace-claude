@@ -1,4 +1,8 @@
-# AGENT.md — berlin-flats
+# CLAUDE.md: berlin-flats
+
+For changing the plugin's code. `AGENTS.md` is a symlink to this file. Which command to use when is
+in [README.md](README.md); settings, scripts and internals are in [docs/reference.md](docs/reference.md).
+Keep the "Which one do I use?" table in the README only, and update it with any command or agent change.
 
 ## Purpose
 
@@ -9,7 +13,8 @@
 - parses listings
 - scores likely scams
 - stores listings in SQLite
-- runs a CLI hunt loop
+- runs a CLI hunt over plain HTTP, and ingests what the Chrome sweep collects
+- serves a local triage board and tracks each flat through to an offer
 
 ## Current Runtime Snapshot
 
@@ -35,7 +40,7 @@
 - `scripts/sources/` — one plain-HTTP adapter per portal (`http-kleinanzeigen`, `http-degewo`, `http-gesobau`, `http-wbm`, `http-immoscout24`), registered in `sources/index.ts`; shared search/detail loop in `sources/common.ts`
 - `scripts/health.ts` — drift classifier (selector/field/access/blocked) reading `runs` table + portal YAML baselines
 - `scripts/portal-profile.ts` — YAML profile loader for `portals/<portal>.yaml`
-- `portals/inberlinwohnen.yaml` — Berlin municipal housing companies aggregator (SSR, no anti-bot posture, complete listing data on the search page)
+- `portals/inberlinwohnen.yaml` — Berlin municipal housing companies aggregator (swept in Chrome, not by `hunt.ts`)
 - `scripts/__tests__/*.test.ts` — current test coverage
 - `portals/*.yaml` — portal recon profiles
 - `agents/` — sub-agent docs for plugin workflows

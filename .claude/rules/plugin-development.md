@@ -167,6 +167,15 @@ Hooks load at session start — changes require restart.
 
 ---
 
+## Overlapping Commands and Agents
+
+When a plugin has commands or agents a user could confuse:
+
+- Each `description` says when to use it **and** which one to use instead. Claude routes on descriptions, not on the README.
+- The plugin README opens with a "Which one do I use?" table, by user need. Keep that table only there; link to it from other files.
+
+---
+
 ## User Configuration Pattern
 
 If your plugin needs per-user or per-project settings, use `.claude/<plugin-name>.local.md` with YAML frontmatter:

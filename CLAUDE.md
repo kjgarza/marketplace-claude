@@ -47,7 +47,7 @@ plugins/<name>/                   ← Individual plugins
 | prototyping | development | Agent + skills + hooks (Bun monorepo stack: Hono API, Next.js UI, MCP) |
 | ideation | productivity | Agent + skills + hooks (5-stage ideation pipeline with stage validation) |
 | vhs-berlin-agent | productivity | Skills + bun scripts (VHS course search/watch; no MCP) |
-| berlin-flats | productivity | Commands + agents + node scripts (rental hunt, scam-judge, triage, calibrate) |
+| berlin-flats | productivity | Commands + agents + skills + bun scripts (rental hunt over HTTP and in Chrome, triage board, landlord follow-up, applications) |
 | taskwarrior | productivity | Skills + hooks (task lifecycle; SessionStart/Stop enforcement) |
 | finanz-pilot | productivity | Agents + commands + skills + bun scripts (German finance; projection models) |
 | bulletjournal | productivity | Bullet-journal workflow automation (excluded from the autonomy overhaul) |
