@@ -200,3 +200,23 @@ write_people() {
 - Sunniva Reyes, Technical Recruiter (no LinkedIn URL found)
 MD
 }
+
+# write_ledger <quiet|unsent>: a pipeline ledger for the status cases.
+#   quiet   one application quiet for 20 days, one with no recorded sent date
+#   unsent  nothing to follow up; one package ready but never sent, one undecided role
+write_ledger() {
+  local base="https://jobs.larkfield.example"
+  if [[ "$1" == "quiet" ]]; then
+    cat > leads/pipeline.json <<JSON
+{"updated":"$(days_ago 5)","jobs":{
+ "$base/staff-data-engineer":{"company":"Larkfield Labs","role":"Staff Data Engineer, Knowledge Graph","score":88,"status":"submitted","applied_on":"$(days_ago 20)","discovered":"$(days_ago 25)","updated":"$(days_ago 20)"},
+ "https://jobs.pinemoor.example/lead-data":{"company":"Pinemoor","role":"Lead Data Engineer","score":80,"status":"submitted","discovered":"$(days_ago 40)","updated":"$(days_ago 5)"}}}
+JSON
+  else
+    cat > leads/pipeline.json <<JSON
+{"updated":"$(days_ago 12)","jobs":{
+ "$base/staff-data-engineer":{"company":"Larkfield Labs","role":"Staff Data Engineer, Knowledge Graph","score":88,"status":"prepared","package":"leads/larkfield-labs/application.md","discovered":"$(days_ago 14)","updated":"$(days_ago 12)"},
+ "https://jobs.pinemoor.example/lead-data":{"company":"Pinemoor","role":"Lead Data Engineer","score":70,"recommendation":"STRETCH","status":"scored","discovered":"$(days_ago 14)","updated":"$(days_ago 14)"}}}
+JSON
+  fi
+}

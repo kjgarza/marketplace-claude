@@ -86,6 +86,14 @@ check "contacts set as JSON" jq -e --arg u "$A" '.jobs[$u].contacts[0].name == "
 check "backup written" test -f "$UF.bak"
 check "backup holds the previous ledger" jq -e --arg u "$A" '(.jobs[$u] | has("score") | not)' "$UF.bak"
 
+# keys that are not URLs
+RF="$TMP/recruiter.json"
+echo '{"jobs":{"recruiter:acme":{"company":"Acme","status":"discovered"}}}' > "$RF"
+bash "$LEDGER" "$RF" upsert "recruiter:acme" status=submitted >/dev/null 2>&1
+check "an existing non-URL key can be updated" jq -e '.jobs["recruiter:acme"].status == "submitted"' "$RF"
+bash "$LEDGER" "$RF" upsert "recruiter:new" status=submitted >/dev/null 2>&1; rc=$?
+[[ $rc -eq 2 && "$(jq '.jobs | length' "$RF")" == "1" ]] && ok "a new non-URL key is refused" || fail "a new non-URL key is refused"
+
 # malformed file untouched
 MF="$TMP/bad.json"
 printf '{"jobs": {"%s": ' "$A" > "$MF"

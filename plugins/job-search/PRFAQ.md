@@ -78,7 +78,7 @@ application packages with form answers, and contact research with drafted messag
 | Promise | Gap today |
 |---|---|
 | "Already seen" roles are dropped | The skill reads `pipeline.json` but never creates or updates it, so a new user gets no memory between runs |
-| It remembers what you sent and when to follow up | No sent, reply or follow-up record |
+| It remembers what you sent and when to follow up | Closed in 1.4.0: the ledger records sent, contact and reply dates, and `/job-search status` lists what is due. It knows only what you tell it |
 | You choose, and it learns why | No step to accept or reject a lead |
 | A letter written for the role | Output repeats the profile ([#50](https://github.com/kjgarza/marketplace-claude/issues/50)) |
 | "Find jobs for me" works for anyone | A person-specific `find-jobs` skill intercepts the request ([#53](https://github.com/kjgarza/marketplace-claude/issues/53)) |
@@ -110,7 +110,7 @@ reaching a person.
 
 1. Remove `find-jobs` (#53).
 2. Write the ledger: create `pipeline.json` on first run, and record every lead and decision.
-3. Record outreach: sent date, contact, reply, next follow-up.
+3. Record outreach: sent date, contact, reply, next follow-up. (Done in 1.4.0.)
 4. Tailor the output to the role (#50), guarded by an eval.
 5. Try it with one user who is not the author, and measure the five numbers above.
 

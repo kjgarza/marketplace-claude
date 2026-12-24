@@ -15,6 +15,10 @@ never add real candidate data. Each case writes a project-level config, which ou
 Postings skip `fetch-job.sh` (the prompt points at a local file), so these cases cover
 the skill's decisions, not the fetcher. Dates are generated relative to today.
 
+The three `status-*` cases read a fictional ledger (`write_ledger`): follow-ups due, unsent
+packages before new searches, and recording a sent date. Run them alone with `--tag status`.
+At 1.4.0 all three passed 2 of 2 runs (2026-12-24, `--ablation none`, $1.50).
+
 ## Baseline (2026-11-21)
 
 Command: `claude plugin eval . --scaffold --allow-tools Bash Write --trust-plugin --no-publish --max-cost-usd 12 -j 4`
