@@ -65,11 +65,14 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 reports what is ready so the board can be opened. Ask for it by name, or say "find me flats on all
 portals", while you are at the computer. Triage, messages and applications stay with you.
 
-`flat-owner` is the other entry point. Copy `config/goal.example.md` to `~/.claude/berlin-flats/goal.md`, fill it in, and ask for it by name. Numbers stay in `config.toml`; the goal file holds what can bend and why. Nothing schedules it, and it has not yet been tried on real listings.
+`flat-owner` answers a different question: not "search now" but "how is the search going, and what
+next?". Its goal is your `config.toml`: be in a flat that meets `[search]` by `move_in_latest`. It
+reads `scripts/status.ts`, takes at most one step (it can run the plain-HTTP hunt, never Chrome) and
+asks at most one decision. Nothing schedules it.
 
 | Agent | Model | Role |
 |---|---|---|
-| `flat-owner` | sonnet | Works towards a lease: reads your goal file, settings, database and its journal, picks one next step, asks at most one decision |
+| `flat-owner` | sonnet | Works towards a lease: reads your settings, `status.ts` and its journal, picks one next step, asks at most one decision |
 | `scam-judge` | haiku | Decides ok / review / block when the rule score is inconclusive |
 | `scribe` | sonnet | Drafts German inquiry, cover-letter and follow-up messages |
 | `scout-recon` | sonnet | Profiles a portal (URL grammar, selectors, bot protection) into `portals/<name>.yaml` |
@@ -94,8 +97,11 @@ error; the example is never used as a fallback.
 The file holds:
 
 - `[profile]`: your name, move-in window, contract type, Schufa and WBS status, employer. Used
-  for message drafts and the application dossier, never for filtering.
+  for message drafts, the application dossier and `status.ts`, never for filtering.
 - `[search]`: the criteria below.
+- `[goal]` (optional): `apply_from`, the date to start contacting landlords in earnest, and `bend`,
+  what may give way first to last (`rent`, `size`, `rooms`, `postcodes`; anything left out stays
+  firm). Used by `flat-owner`, never for filtering.
 - `[portals]`: `enabled` lists the portals fetched over plain HTTP; the optional `browser` list narrows the portals `/berlin-flats:hunt-browser` sweeps (default: ImmoScout24, Immowelt, inberlinwohnen).
 - `[scam_detection]`, `[contact]`, `[notifications]`: thresholds, message language and tone.
 
@@ -120,7 +126,7 @@ warm as a near miss (up to €2,070 warm and down to 72 m²).
 
 **Some keys do nothing in the scripts.** `threshold_block`, `max_concurrent`,
 `cache_ttl_listing_s`, `auto_send` and `notifications.desktop` are not read. The move-in dates are
-only used in message drafts.
+used in message drafts and by `status.ts`, never for filtering.
 
 Application documents (Schufa, payslips, ID, Mieterselbstauskunft, employer letter,
 Mietschuldenfreiheit) are declared in `[documents]` blocks. They are commented out in the example;
@@ -138,6 +144,7 @@ bun scripts/board.ts             # web page to see and triage the flats (127.0.0
 bun scripts/queue.ts pending     # what is waiting for you
 bun scripts/queue.ts rank        # the same, ordered by fit score
 bun scripts/queue.ts pipeline    # flats you have contacted or applied to
+bun scripts/status.ts            # where the search stands against your goal; fetches nothing
 bun scripts/dossier.ts           # are your application documents ready?
 ```
 

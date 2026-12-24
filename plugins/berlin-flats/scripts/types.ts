@@ -33,6 +33,13 @@ export interface PluginConfig {
     browser?: string[];
   };
   search: SearchCriteria;
+  /** Optional, read by scripts/status.ts. The rest of the goal is `profile.move_in_*` and `search`. */
+  goal?: {
+    /** YYYY-MM-DD: when to start contacting landlords in earnest. */
+    apply_from?: string;
+    /** What may give way, first to last: rent, size, rooms, postcodes. Anything left out stays firm. */
+    bend?: string[];
+  };
   scam_detection?: {
     threshold_review?: number;
     [key: string]: unknown;
