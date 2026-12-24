@@ -65,8 +65,11 @@ portals ──fetch──▶ parse ──▶ scam score ──▶ preference fil
 reports what is ready so the board can be opened. Ask for it by name, or say "find me flats on all
 portals", while you are at the computer. Triage, messages and applications stay with you.
 
+`flat-owner` is the other entry point. Copy `config/goal.example.md` to `~/.claude/berlin-flats/goal.md`, fill it in, and ask for it by name. Numbers stay in `config.toml`; the goal file holds what can bend and why. Nothing schedules it, and it has not yet been tried on real listings.
+
 | Agent | Model | Role |
 |---|---|---|
+| `flat-owner` | sonnet | Works towards a lease: reads your goal file, settings, database and its journal, picks one next step, asks at most one decision |
 | `scam-judge` | haiku | Decides ok / review / block when the rule score is inconclusive |
 | `scribe` | sonnet | Drafts German inquiry, cover-letter and follow-up messages |
 | `scout-recon` | sonnet | Profiles a portal (URL grammar, selectors, bot protection) into `portals/<name>.yaml` |
