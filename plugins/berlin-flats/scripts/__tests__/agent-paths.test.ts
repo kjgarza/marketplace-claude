@@ -14,6 +14,7 @@ const AGENTS: Record<string, string[]> = {
   "agents/scam-judge.md": ["skills/scam-patterns/SKILL.md", "skills/berlin-context/SKILL.md"],
   "agents/scribe.md": ["skills/message-tone/SKILL.md", "skills/berlin-context/SKILL.md"],
   "agents/flat-hunter.md": ["agents/scam-judge.md", "commands/hunt-browser.md"],
+  "agents/flat-owner.md": ["agents/scribe.md", "skills/message-tone/SKILL.md", "skills/berlin-context/SKILL.md"],
   "agents/scout-recon.md": ["references/recon-checklist.md", "references/portal-profile-schema.md"],
 };
 
