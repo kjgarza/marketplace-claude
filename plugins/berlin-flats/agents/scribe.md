@@ -1,6 +1,6 @@
 ---
 name: scribe
-description: Draft a German rental inquiry message for a Berlin flat listing. Invoke when the user runs /contact or selects (c)ontact in triage. Produces a ready-to-send message personalized to the specific listing.
+description: Draft a German rental inquiry message for a Berlin flat listing. Invoked by the follow-up, assess and prepare-application commands; to write to landlords, users run follow-up. Produces a ready-to-send message personalized to the specific listing.
 tools: Read
 model: sonnet
 ---

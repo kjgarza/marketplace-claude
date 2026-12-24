@@ -1,5 +1,5 @@
 ---
-description: Close the loop with landlords. Writes the messages that are missing for shortlisted flats, saves them to the board, and records what was sent or answered.
+description: Close the loop with landlords. Writes the messages that are missing for shortlisted flats, saves them to the board, and records what was sent or answered. Use to contact or chase landlords; for application documents after a viewing use prepare-application.
 argument-hint: "[listing-id]"
 allowed-tools: Bash, Read, Write, Agent
 ---

@@ -1,5 +1,5 @@
 ---
-description: Check application-document readiness and assemble an application package for a flat (dossier report + cover letter via scribe).
+description: Check application-document readiness and assemble an application package for a flat (dossier report + cover letter via scribe). Use when applying, usually after a viewing; for a first message or a nudge use follow-up.
 argument-hint: "[listing-id]"
 allowed-tools: Bash, Read, Agent
 ---

@@ -1,6 +1,6 @@
 ---
 name: scam-judge
-description: Classify a Berlin rental listing as ok, review, or block using LLM judgment. Invoke this agent when the rule-based scam-score returns a score between 0.40-0.84 (inconclusive range) and human-quality judgment is needed. Input: listing JSON with title, description, cold_rent, sqm, district, portal. Output: structured JSON verdict.
+description: Classify a Berlin rental listing as ok, review, or block using LLM judgment. Invoke this agent when the rule-based scam-score leaves a listing in the inconclusive review band (by default 0.55-0.84) and human-quality judgment is needed. Takes a listing JSON with title, description, cold_rent, sqm, district, portal. Returns a structured JSON verdict.
 tools: Read
 model: haiku
 ---

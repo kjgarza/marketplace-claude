@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Review pending and review-band flat listings. Auto-adjudicates review-band listings with the scam-judge agent, then opens a local web page to accept, reject, snooze or contact each. Use to see the flats and act on them.
+description: Review pending and review-band flat listings. Auto-adjudicates review-band listings with the scam-judge agent, then opens a local web page to accept, reject, snooze or contact each. Use to see and decide on flats already found; it does not search. For a full report on one flat use assess.
 allowed-tools: Bash, Read, Write, Agent
 ---
 

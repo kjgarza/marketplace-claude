@@ -1,5 +1,5 @@
 ---
-description: Sweep the bot-protected portals (ImmoScout24, Immowelt, inberlinwohnen) in your own Chrome and ingest what it finds
+description: Search ImmoScout24, Immowelt and inberlinwohnen in your own Chrome, starting from your saved searches (alerts) on the first two. Use to check your portal alerts for new flats while at the computer. For the other portals use hunt; for all portals at once use the flat-hunter agent.
 allowed-tools: Bash(bun:*), Read, Write, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__tabs_close_mcp
 argument-hint: "[portal ...] [--details]"
 ---

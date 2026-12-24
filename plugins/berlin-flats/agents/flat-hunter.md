@@ -1,6 +1,6 @@
 ---
 name: flat-hunter
-description: Run the whole flat search in one go - hunt the plain-HTTP portals, sweep the protected portals in the user's Chrome, adjudicate the doubtful listings, and report what is ready to triage. Use when the user asks to run the full berlin-flats flow, "find me flats" across all portals, or names flat-hunter. Run it in the foreground while the user is at the computer.
+description: Run the whole flat search in one go - hunt the plain-HTTP portals, sweep the protected portals in the user's Chrome, adjudicate the doubtful listings, and report what is ready to triage. Use when the user asks to run the full berlin-flats flow, "find me flats" across all portals, or names flat-hunter. Run it in the foreground while the user is at the computer. For only the portals that need no browser use the hunt command, for only the Chrome portals and saved-search alerts use hunt-browser, and for how the search is going use flat-owner.
 tools: Bash, Read, Write, ToolSearch, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__tabs_close_mcp
 model: sonnet
 ---
