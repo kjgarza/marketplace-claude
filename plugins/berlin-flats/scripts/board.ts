@@ -6,11 +6,15 @@
 //   bun scripts/board.ts --port 5000
 //   bun scripts/board.ts --no-open
 //
-// Listens on this machine only. The page can read listings and set verdicts, nothing else.
+// Listens on this machine only. The page can read listings, set
+// stages and save message drafts. It never sends anything.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getByVerdicts, getDb, getLatestRuns, getListing, restoreVerdict, setVerdict } from "./db.ts";
+import {
+  getByVerdicts, getDb, getLatestRuns, getListing, recordSent, restoreVerdict, saveDraft, setVerdict, stageOf, type StageSnapshot,
+} from "./db.ts";
 import { loadConfig } from "./config.ts";
+import { berlinDay, byUrgency, isoDate, nextStep, SHORTLIST } from "./next-step.ts";
 import { rankListings } from "./queue.ts";
 import { ALLOWED_VERDICTS } from "./verdicts.ts";
 import type { PluginConfig } from "./types.ts";
@@ -25,10 +29,17 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 
 function snapshot(config: PluginConfig) {
   const ranked = (verdicts: string[]) => rankListings(getByVerdicts(verdicts), config);
+  const rows = new Map(getByVerdicts(SHORTLIST).map((l) => [l.id, l]));
+  const shortlist = ranked(SHORTLIST).map((flat) => {
+    const l = rows.get(flat.id)!;
+    return { ...flat, next: nextStep(l, config)!, draft: l.draft ?? null, viewing_at: l.viewing_at ?? null, nudged_at: l.nudged_at ?? null };
+  });
   const filtered = getDb().query("SELECT count(*) AS n FROM listings WHERE verdict='filtered'").get() as { n: number };
   return {
+    day: berlinDay(new Date()),
+    today: shortlist.filter((f) => f.next.is_due).sort(byUrgency),
     open: ranked(["pending", "review"]),
-    shortlist: ranked(["accepted", "contacted", "viewing", "applied", "offer"]),
+    shortlist,
     snoozed: ranked(["snoozed"]),
     rejected: ranked(["rejected", "block", "dead"]),
     filtered_count: filtered.n,
@@ -38,7 +49,7 @@ function snapshot(config: PluginConfig) {
 
 export function boardHandler(config: PluginConfig) {
   // What each flat looked like before its last change on this page, for undo.
-  const previous = new Map<number, { verdict: string; reject_reason: string | null; verdict_at: string | null }>();
+  const previous = new Map<number, StageSnapshot>();
 
   return async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
@@ -68,7 +79,7 @@ export function boardHandler(config: PluginConfig) {
     if (origin && origin !== `http://${host}`) return json({ error: "forbidden origin" }, 403);
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "expected JSON" }, 415);
 
-    const body = (await req.json().catch(() => null)) as { id?: unknown; verdict?: unknown; reason?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { id?: unknown; verdict?: unknown; reason?: unknown; viewing_at?: unknown; text?: unknown } | null;
     const id = Number(body?.id);
     const current = Number.isInteger(id) ? getListing(id) : null;
     if (!current) return json({ error: "unknown listing" }, 404);
@@ -77,13 +88,26 @@ export function boardHandler(config: PluginConfig) {
       const verdict = String(body?.verdict);
       if (!(ALLOWED_VERDICTS as readonly string[]).includes(verdict)) return json({ error: "invalid verdict" }, 400);
       const reason = typeof body?.reason === "string" && body.reason.trim() ? body.reason.trim() : null;
-      previous.set(id, {
-        verdict: current.verdict ?? "pending",
-        reject_reason: current.reject_reason ?? null,
-        verdict_at: current.verdict_at ?? null,
-      });
-      setVerdict(id, verdict, reason);
+      const viewingAt = verdict === "viewing" ? isoDate(body?.viewing_at) : null;
+      if (verdict === "viewing" && body?.viewing_at && !viewingAt) return json({ error: "invalid viewing date" }, 400);
+      previous.set(id, stageOf(current));
+      setVerdict(id, verdict, reason, viewingAt);
       return json({ id, verdict });
+    }
+
+    if (url.pathname === "/api/draft" || url.pathname === "/api/sent") {
+      try {
+        if (url.pathname === "/api/draft") {
+          if (typeof body?.text !== "string") return json({ error: "expected text" }, 400);
+          saveDraft(id, body.text);
+          return json({ id });
+        }
+        const recorded = recordSent(id);
+        previous.set(id, stageOf(current));
+        return json({ id, recorded });
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : String(e) }, 400);
+      }
     }
 
     if (url.pathname === "/api/undo") {

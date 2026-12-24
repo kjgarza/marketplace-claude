@@ -9,6 +9,7 @@ import { loadConfig } from "./config.ts";
 import { fitScore } from "./fit-score.ts";
 import { evaluatePortalHealth } from "./health.ts";
 import { DEFAULT_NEAR_MISS_RENT_PCT, DEFAULT_NEAR_MISS_SIZE_PCT, evaluatePrefs } from "./prefs.ts";
+import { byUrgency, isoDate, nextStep, SHORTLIST } from "./next-step.ts";
 import { daysInState } from "./queue.ts";
 import { BROWSER_PORTALS } from "./browser-plan.ts";
 import type { Listing, PluginConfig, SearchCriteria } from "./types.ts";
@@ -26,12 +27,6 @@ const HOUR_MS = 3_600_000;
 
 export const BENDABLE = ["rent", "size", "rooms", "postcodes"] as const;
 export type Bendable = (typeof BENDABLE)[number];
-
-/** TOML dates arrive as a string when quoted and as a Date when not. */
-function isoDate(v: unknown): string | null {
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
-}
 
 const daysUntil = (date: string | null, now: Date) =>
   date ? Math.ceil((Date.parse(date) - now.getTime()) / DAY_MS) : null;
@@ -114,12 +109,14 @@ export function buildStatus(cfg: PluginConfig = loadConfig(), now: Date = new Da
   const unknown = (bend ?? []).filter((b) => !isBendable(b));
   if (unknown.length) warnings.push(`goal.bend: unknown ${unknown.join(", ")}; use ${BENDABLE.join(", ")}`);
 
+  const fitOf = (l: Listing) =>
+    fitScore({ ...l, description: (rawOf(l).description as string | undefined) ?? null }, cfg, now).score;
   const compact = (l: Listing) => {
     const available = availableOn(l, now);
     return {
       id: l.id, portal: l.portal, url: l.url, postcode: l.postcode ?? null,
       rooms: l.rooms, sqm: l.sqm, warm_rent: l.warm_rent, cold_rent: l.cold_rent,
-      fit: fitScore({ ...l, description: (rawOf(l).description as string | undefined) ?? null }, cfg, now).score,
+      fit: fitOf(l),
       near_miss: l.reject_reason?.startsWith("near_miss:") ? l.reject_reason.slice("near_miss:".length) : null,
       available_from: available, move_in: moveInFit(available, earliest, latest),
       verdict: l.verdict, days_in_state: daysInState(l.verdict_at, now),
@@ -129,6 +126,12 @@ export function buildStatus(cfg: PluginConfig = loadConfig(), now: Date = new Da
     count: rows.length,
     best: rows.map(compact).sort((a, b) => b.fit - a.fit).slice(0, MAX_ROWS),
   });
+
+  const steps = getByVerdicts(SHORTLIST)
+    .map((l) => ({ l, verdict: l.verdict, next: nextStep(l, cfg, now)!, fit: fitOf(l) }))
+    .sort((a, b) => b.fit - a.fit)
+    .sort(byUrgency);
+  const due = steps.filter((x) => x.next.is_due);
 
   const db = getDb();
   const counts = Object.fromEntries(
@@ -169,6 +172,14 @@ export function buildStatus(cfg: PluginConfig = loadConfig(), now: Date = new Da
     portals,
     counts,
     days_since_new_suitable: daysInState(newest.t, now),
+    due: {
+      count: due.length,
+      first: due.slice(0, MAX_ROWS).map(({ l, next }) => ({
+        id: l.id, url: l.url, verdict: l.verdict, action: next.action, since: next.due,
+        needs_message: next.message !== null, has_draft: Boolean(l.draft),
+      })),
+      next_date: steps.filter((x) => !x.next.is_due).map((x) => x.next.due).sort()[0] ?? null,
+    },
     undecided: top([...getQueue("review"), ...getQueue("pending")]),
     accepted_not_contacted: top(getByVerdicts(["accepted"])),
     in_progress: top(getByVerdicts(["contacted", "viewing", "applied", "offer"])),

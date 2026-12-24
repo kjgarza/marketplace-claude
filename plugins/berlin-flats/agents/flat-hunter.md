@@ -46,12 +46,12 @@ bun <plugin_root>/scripts/set-verdict.ts --id <id> --verdict pending            
 
 ```bash
 bun <plugin_root>/scripts/queue.ts rank
-bun <plugin_root>/scripts/queue.ts pipeline
+bun <plugin_root>/scripts/status.ts
 ```
 
 Do not start the board yourself: a server you start can end when you do. Return, in this order:
 
 1. How many flats are ready to triage, with the five best as `#id · fit · rent · size · district · URL`.
-2. Flats in the pipeline that are waiting on the user (`contacted` for 4 days or more, `viewing` for 1, `applied` for 7).
+2. From `status.ts`, `due`: how many shortlisted flats have a step due, and the first three with their `action`.
 3. Every portal's footer line, and each portal or step not covered, with the reason.
 4. For the caller, verbatim: "Open the board now: run `bun <plugin_root>/scripts/board.ts` as a background command." (with the real path).

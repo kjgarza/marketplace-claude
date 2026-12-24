@@ -2,7 +2,7 @@
 name: hunt
 description: Search Berlin rental portals for flats matching your criteria, then open the triage board with the results. Use when you want to search for flats now.
 argument-hint: "[--portals=kleinanzeigen]"
-allowed-tools: Bash, Read, Agent
+allowed-tools: Bash, Read, Write, Agent
 ---
 
 Run the berlin-flats hunt script to search for flats matching the criteria in your settings file.
