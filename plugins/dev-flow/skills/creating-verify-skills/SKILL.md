@@ -83,6 +83,7 @@ Change no app code and add no app dependency. A harness dependency goes in the s
 ```
 
 - **Touches**: comma-separated path prefixes from the repo root. `*` marks the smoke row, which always runs; at least one row needs it. Fill the rest from the imports of each surface.
+- **Shared code goes on every row that uses it**: entry point, router, state, storage, shared components, styles, config. A quick run picks rows by their own Touches only. A shared file listed on some rows but not all of them skips the others without a word, because one matching row is enough to count the file as covered. `*` on the smoke row covers nothing. Follow each surface's imports all the way down, not only its own folder.
 - **Not driven because**: empty when the row is driven. Start with `paid:` when `--paid` should unlock it.
 - Seed rows from routes, commands, handlers and fixtures, including empty and error states. Include every fixture state: those are the ones that get missed.
 - A row that cannot be driven stays, with the reason. Never drop a row to make a run pass.
@@ -134,7 +135,7 @@ Run the `verify` skill with `--quick` before a commit, and in full before saying
 Run all four in a clean checkout and keep the output for the PR body, or the commit message where there is no remote.
 
 1. **Full run**: exit 0, the time, the report. Open at least two pieces of evidence and look at them.
-2. **Quick run** after changing one watched file: the time and which rows ran.
+2. **Quick run** after changing one watched file: the time and which rows ran. Then one after changing a shared file: every row that uses it ran.
 3. **Deliberate break** in the app: the right row is FAILED and the exit code is 1. Revert, and show the diff holds only skill files, `.gitignore` and docs.
 4. **Pickup**: a new session loads this skill, not the built-in one. This should print `# Verify <app>`:
 
