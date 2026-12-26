@@ -180,7 +180,7 @@
       "name": "berlin-events",
       "source": "./plugins/berlin-events",
       "description": "Discover interesting art and food events in Berlin, check against your Google Calendar, and get a curated list with travel context from your neighborhood.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "Kristian Garza",
         "email": "kj.garza@gmail.com"
@@ -359,7 +359,7 @@
       "name": "finanz-pilot",
       "source": "./plugins/finanz-pilot",
       "description": "German finance and accounting assistant for HGB bookkeeping, SKR04 account mapping, journal entries, financial statements, tax checks, pension evaluation, real estate readiness, retirement projections, capital allocation, and integrated personal finance advisory.",
-      "version": "1.6.2",
+      "version": "1.6.3",
       "author": {
         "name": "Kristian Garza",
         "email": "kj.garza@gmail.com"
