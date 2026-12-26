@@ -4,7 +4,10 @@ Drive with Playwright from the skill folder's own `package.json`, so app depende
 
 - **Own port**, one the app never uses. Refuse it if it already answers.
 - **Fresh browser context per row and width**, at 390 and 1280 pixels.
+- **Set the browser language** (`LOCALE`) to the one the app's users have. Left unset, the headless browser is English, so date and number formats and any language detection differ from what a user sees.
 - **Waiting assertions** (`locator.waitFor()`). An instant check after navigation reports a working screen as broken.
+- **Short timeouts.** Playwright waits 30 s per action by default, so one broken screen shared by many rows overruns the full-run budget.
+- **Keep the server's output** and print it when the server does not start. Without it, "could not run" says nothing about why.
 - **Viewport screenshots**, not full-page: a full-page capture paints fixed bars across the middle. Add a second shot scrolled to the end when the page scrolls.
 - **Fail on page errors.**
 - **Reach states through the UI**: click, type, navigate. Setting storage or calling a test endpoint skips what the user does.
@@ -22,16 +25,25 @@ const skillDir = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(skillDir, '../../..')
 const PORT = 5199 // not the dev server's port, so a server the user left running is never driven
 const BASE = `http://127.0.0.1:${PORT}`
-const up = () => fetch(BASE).then(() => true, () => false)
+const LOCALE = 'en-US' // the app's language, for example 'de-DE'
+const up = () => fetch(BASE, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)
 let browser
 
 async function setup() {
   if (await up()) throw new CouldNotRun(`port ${PORT} already answers`)
-  const server = spawn('./node_modules/.bin/vite', ['--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore' })
+  const server = spawn('./node_modules/.bin/vite', ['--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = '' // the end of what the server printed, shown if it does not start
+  const keep = (chunk) => { output = (output + chunk).slice(-4000) }
+  server.stdout.on('data', keep)
+  server.stderr.on('data', keep)
+  server.on('error', (e) => keep(e.message)) // the binary is missing or not executable
   process.on('exit', () => server.kill())
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130))
-  for (let i = 0; i < 60 && !(await up()); i++) await new Promise((r) => setTimeout(r, 500)) // 30 s cold start
-  if (!(await up())) throw new CouldNotRun('server not ready after 30 s')
+  const exited = () => server.exitCode !== null
+  for (let i = 0; i < 60 && !exited() && !(await up()); i++) await new Promise((r) => setTimeout(r, 500)) // 30 s cold start
+  if (exited() || !(await up())) {
+    throw new CouldNotRun(`server ${exited() ? 'exited during startup' : 'not ready after 30 s'}:\n${output.trim()}`)
+  }
   browser = await chromium.launch()
   return async () => { await browser.close(); server.kill() }
 }
@@ -39,7 +51,9 @@ async function setup() {
 const view = (id, drive) => async (outDir) => {
   const shots = []
   for (const [width, height] of [[390, 844], [1280, 900]]) {
-    const context = await browser.newContext({ viewport: { width, height } })
+    const context = await browser.newContext({ viewport: { width, height }, locale: LOCALE })
+    context.setDefaultTimeout(8000) // actions and waits: a local screen renders well within this
+    context.setDefaultNavigationTimeout(30000) // the first load compiles on demand
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
