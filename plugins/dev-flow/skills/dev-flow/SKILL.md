@@ -22,7 +22,7 @@ This skill orchestrates other skills. Installing it alone leaves dangling refere
 | `cavecrew-reviewer`, `cavecrew-investigator` (optional) | `cavecrew` plugin (third-party, not in this marketplace); when absent, use `code-review` for review and the `Explore` agent for investigation |
 | `grill-me`, `ticket-swarm`, `handoff` | personal / project skills — optional, referenced only on named branches of the flow |
 
-`falsify`, `ship` and `babysit-pr` ship in this plugin.
+`falsify`, `ship`, `babysit-pr` and `creating-verify-skills` ship in this plugin.
 
 ## Path selection
 
@@ -47,6 +47,7 @@ This skill orchestrates other skills. Installing it alone leaves dangling refere
 
 - `using-git-worktrees` skill — worktree off latest origin/main, one per ticket
 - Resuming an existing PR instead → freshness preflight first (`babysit-pr` Step 1b)
+- **Personal / solo repos: ask before creating a worktree.** If the user says "merge", "go to main" or "no PR", work on main (or the named branch) and merge directly in step 6; don't propose a PR instead. If a guard blocks the edit, print the exact command or diff for the user to run; don't leave the work stranded in a worktree
 
 ### 4. Build (pick by shape)
 
@@ -59,9 +60,11 @@ This skill orchestrates other skills. Installing it alone leaves dangling refere
 
 TDD applies in all cases: failing test before implementation code.
 
+**The plan file is the handoff.** After each task or milestone, tick it off in the plan and add a `Resume:` line (what is done, what is next, open decisions, the exact command to continue). A usage limit or context cut then costs a re-read of the plan, not a rebuild of state. No separate handoff file unless the work has no plan.
+
 ### 5. Verify
 
-1. `verification-before-completion` — run the actual commands, evidence before claims. This certifies **local** evidence only (tests, lint, build, diff); step 4 certifies the running system. Both must pass
+1. If the repo has a `verify` skill, run it in full mode and paste its report. Then `verification-before-completion` — run the actual commands, evidence before claims. This certifies **local** evidence only (tests, lint, build, diff); step 4 certifies the running system. Both must pass
 2. `/simplify` — launch the `code-simplifier` plugin agent on the ticket diff **before** review, so reviewers see the cleaned tree
 3. `code-review` skill on the post-simplify diff; security-relevant changes (auth, RLS, secrets, input handling) → `security-review` as well
 4. **Probe the fix in the system that will run it** — `falsify` skill, Mode 2. Mandatory when the diff touches IaC/provider config (`infra/`, Pulumi/Terraform, WAF, IAM), a deployed env var, or rendered layout. A green typecheck proves the shape compiles, not that the provider accepts it or the page renders

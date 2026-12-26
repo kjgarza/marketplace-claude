@@ -1,0 +1,68 @@
+# Web apps and static sites
+
+Drive with Playwright from the skill folder's own `package.json`, so app dependencies stay untouched. Never drive the user's own browser profile. Build a static site first, then serve it.
+
+- **Own port**, one the app never uses. Refuse it if it already answers.
+- **Fresh browser context per row and width**, at 390 and 1280 pixels.
+- **Waiting assertions** (`locator.waitFor()`). An instant check after navigation reports a working screen as broken.
+- **Viewport screenshots**, not full-page: a full-page capture paints fixed bars across the middle. Add a second shot scrolled to the end when the page scrolls.
+- **Fail on page errors.**
+- **Reach states through the UI**: click, type, navigate. Setting storage or calling a test endpoint skips what the user does.
+- Recorded API responses are a stand-in: say so in the evidence.
+
+```js
+// .claude/skills/verify/verify.mjs
+import { spawn } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { CouldNotRun, runRows } from './contract.mjs'
+
+const skillDir = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(skillDir, '../../..')
+const PORT = 5199 // not the dev server's port, so a server the user left running is never driven
+const BASE = `http://127.0.0.1:${PORT}`
+const up = () => fetch(BASE).then(() => true, () => false)
+let browser
+
+async function setup() {
+  if (await up()) throw new CouldNotRun(`port ${PORT} already answers`)
+  const server = spawn('./node_modules/.bin/vite', ['--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore' })
+  process.on('exit', () => server.kill())
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130))
+  for (let i = 0; i < 60 && !(await up()); i++) await new Promise((r) => setTimeout(r, 500)) // 30 s cold start
+  if (!(await up())) throw new CouldNotRun('server not ready after 30 s')
+  browser = await chromium.launch()
+  return async () => { await browser.close(); server.kill() }
+}
+
+const view = (id, drive) => async (outDir) => {
+  const shots = []
+  for (const [width, height] of [[390, 844], [1280, 900]]) {
+    const context = await browser.newContext({ viewport: { width, height } })
+    const page = await context.newPage()
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    try {
+      await drive(page)
+      if (errors.length) throw new Error(`page error at ${width}px: ${errors[0]}`)
+    } finally {
+      shots.push(`${id}.${width}.png`) // taken on failure too
+      await page.screenshot({ path: path.join(outDir, shots.at(-1)) })
+      await context.close()
+    }
+  }
+  return shots.join(', ')
+}
+
+const drivers = {
+  'home.smoke': view('home.smoke', async (page) => {
+    await page.goto(BASE)
+    await page.getByRole('heading', { level: 1 }).waitFor()
+  }),
+}
+
+process.exit(await runRows({ root, skillDir, drivers, args: process.argv.slice(2), setup }))
+```
+
+`--doctor` runs `setup` and its teardown. If a server can answer while the app is broken, load a page in `setup` and throw `CouldNotRun` when it is not the app.
