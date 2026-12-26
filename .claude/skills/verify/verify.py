@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # keeps __pycache__ out of the skill folder
-from contract import run_rows  # noqa: E402
+from contract import parse_states, run_rows  # noqa: E402
 
 SKILL = Path(__file__).resolve().parent
 ROOT = SKILL.parents[2]
@@ -210,6 +210,9 @@ DRIVERS = {
     "taskwarrior.stop-blocks": taskwarrior("taskwarrior.stop-blocks", "Stop", ["Buy synthetic milk"], True, blocks),
 }
 
-DRIVERS.update({f"{p['name']}.loads": loads(p["name"]) for p in marketplace()["plugins"]})
+# From the map, not marketplace.json: a broken manifest must fail rows, not stop the driver from starting.
+for row in parse_states((SKILL / "states.md").read_text()):
+    if row["id"].endswith(".loads"):
+        DRIVERS[row["id"]] = loads(row["id"].removesuffix(".loads"))
 
 sys.exit(run_rows(ROOT, SKILL, DRIVERS, sys.argv[1:]))

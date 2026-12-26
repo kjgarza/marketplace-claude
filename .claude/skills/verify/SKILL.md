@@ -9,11 +9,13 @@ Run from the repo root. `states.md` is the only list of what is checked.
 
 ## Setup
 
-Needs `python3`, `bash`, `git`, `jq`, `node`, `bun`, `task` (Taskwarrior) and `claude` on PATH. A missing tool fails its rows. `berlin-flats.tests` downloads its packages, so it needs the network. Nothing needs a login except the paid rows.
+Needs `python3` 3.10 or newer, `bash`, `git`, `jq`, `node`, `bun`, `task` (Taskwarrior) and `claude` on PATH. A missing tool fails its rows. `berlin-flats.tests` downloads its packages, so it needs the network. Nothing needs a login except the paid rows.
 
 Start from the diff: run `git status`, find the rows in `states.md` whose Touches match, and say which ones before running.
 
 ## Run
+
+A full run on main exits 1 while `finanz-pilot.loads` and `berlin-events.loads` fail on faults in those plugins. Report them; do not edit the map to hide them.
 
 ```bash
 python3 .claude/skills/verify/verify.py --doctor          # map parses
