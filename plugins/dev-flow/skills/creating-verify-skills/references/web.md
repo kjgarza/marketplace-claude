@@ -3,6 +3,7 @@
 Drive with Playwright from the skill folder's own `package.json`, so app dependencies stay untouched. Never drive the user's own browser profile. Build a static site first, then serve it.
 
 - **Own port**, one the app never uses. Refuse it if it already answers.
+- **The server gets no inherited environment**, only `PATH`, a temporary `HOME` and the variables you name. A database URL or API key in the shell would otherwise reach the app under test. If it needs a variable to start, set a stand-in value.
 - **Fresh browser context per row and width**, at 390 and 1280 pixels.
 - **Set the browser language** (`LOCALE`) to the one the app's users have. Left unset, the headless browser is English, so date and number formats and any language detection differ from what a user sees.
 - **Waiting assertions** (`locator.waitFor()`). An instant check after navigation reports a working screen as broken.
@@ -16,6 +17,8 @@ Drive with Playwright from the skill folder's own `package.json`, so app depende
 ```js
 // .claude/skills/verify/verify.mjs
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -31,7 +34,10 @@ let browser
 
 async function setup() {
   if (await up()) throw new CouldNotRun(`port ${PORT} already answers`)
-  const server = spawn('./node_modules/.bin/vite', ['--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-home-'))
+  process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }))
+  const env = { PATH: [path.dirname(process.execPath), process.env.PATH].join(path.delimiter), HOME: home } // add what the app needs to start
+  const server = spawn('./node_modules/.bin/vite', ['--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = '' // the end of what the server printed, shown if it does not start
   const keep = (chunk) => { output = (output + chunk).slice(-4000) }
   server.stdout.on('data', keep)
