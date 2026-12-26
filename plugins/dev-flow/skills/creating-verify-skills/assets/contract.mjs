@@ -121,7 +121,14 @@ export async function runRows({ root, skillDir, drivers, args, setup, log = cons
     const { run, skipped } = selectRows(rows, { ...opts, changed: changedFiles(root), watch })
     if (!run.length) throw new CouldNotRun('no row selected to run')
 
-    if (run.some((r) => drivers[r.id])) teardown = await setup?.()
+    if (run.some((r) => drivers[r.id])) {
+      // A server that does not start is "could not run", not a failed row.
+      try {
+        teardown = await setup?.()
+      } catch (e) {
+        throw e instanceof CouldNotRun ? e : new CouldNotRun(`setup failed: ${String(e?.message ?? e).split('\n')[0]}`)
+      }
+    }
 
     const mode = opts.only ? 'partial' : opts.mode
     const now = new Date()

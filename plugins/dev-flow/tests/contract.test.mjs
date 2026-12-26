@@ -130,6 +130,9 @@ test('setup failure exits 2 and creates no run folder', async () => {
   assert.equal(code, 2)
   assert.equal(fs.existsSync(path.join(r.root, '.verify')), false)
 })
+test('a setup that crashes is could not run, not a failed row', async () => {
+  assert.equal((await run(repo(), [], { setup: async () => { throw new Error('server exited') } })).code, 2)
+})
 test('setup runs once and its teardown runs', async () => {
   const calls = []
   await run(repo(), [], { setup: async () => { calls.push('up'); return () => calls.push('down') } })

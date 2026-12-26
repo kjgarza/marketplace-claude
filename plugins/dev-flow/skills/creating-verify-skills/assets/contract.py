@@ -167,7 +167,13 @@ def run_rows(root, skill_dir, drivers, args, setup=None, log=print):
             raise CouldNotRun("no row selected to run")
 
         if setup and any(r["id"] in drivers for r in selection["run"]):
-            teardown = setup()
+            # A server that does not start is "could not run", not a failed row.
+            try:
+                teardown = setup()
+            except CouldNotRun:
+                raise
+            except Exception as error:
+                raise CouldNotRun(f"setup failed: {error}") from error
 
         mode = "partial" if opts["only"] else opts["mode"]
         out_dir = root / ".verify" / f"{datetime.date.today().isoformat()}-{opts['slug']}"

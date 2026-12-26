@@ -159,6 +159,12 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(self.run_in(root, setup=setup)[0], 2)
         self.assertFalse((root / ".verify").exists())
 
+    def test_a_setup_that_crashes_is_could_not_run(self):
+        def setup():
+            raise OSError("server exited")
+
+        self.assertEqual(self.run_in(self.repo(), setup=setup)[0], 2)
+
     def test_setup_runs_once_and_its_teardown_runs(self):
         calls = []
 

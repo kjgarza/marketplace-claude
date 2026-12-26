@@ -1,122 +1,138 @@
 ---
 name: creating-verify-skills
-description: This skill should be used when the user asks to "create a verify skill", "make a verification skill for this repo", "set up verify for this app", or when a project has no scripted way to prove its UI, CLI or service behaviour and work keeps being reported done without evidence. Generates a project-local verify skill, named after the app, that launches the real app, drives it the way a user does, captures evidence for every mapped screen and state, and is proven once before handover.
-disable-model-invocation: true
+description: This skill should be used when the user asks to "create a verify skill", "make a verification skill for this repo", "set up verify for this app", or when a project has no scripted way to prove its UI, CLI, service or plugin behaviour and work keeps being reported done without evidence. Generates a project-local skill named verify that drives the real thing the way a user does, records evidence for every mapped state, and is proven once before handover.
 ---
 
 # Creating verify skills
 
-Generate `.claude/skills/verify-<app>/` in the current repo: a skill that lets any later agent prove the app works by driving it, and that defines what "every screen and state" means for this app. The reader of the generated skill is an agent arriving cold, mid-task. Write for that reader.
+Generate `.claude/skills/verify/` in the current repo: a skill that lets any later agent prove the work by running it, and that defines what "every state" means for this project. Write for an agent arriving cold, mid-task.
 
-Adapted from the `create-verification-skill` idea in cursor/plugins `pstack`.
+The name is exactly `verify`, one per repo, at the repo root. A repo skill with that name replaces the built-in `/verify`, and Claude is told to run it before committing. So leave it invocable by Claude: the generated frontmatter holds `name` and `description` only.
 
-## Why
+For launching an app, build on the built-in `run-skill-generator` when it is available. This skill adds the state map, the two modes, the report and the contract.
 
-"Done" claims fail in two ways: the agent never ran the app, or it checked one convenient screen and missed the others (a fixture state left in the old layout, an empty state never opened). The generated skill fixes the first with a launch-and-drive recipe and the second with a state map that a proof must cover.
+## Step 1: Read the repo, pick the recipe
 
-## Step 1: Interview the repo, not the user
-
-Answer from the codebase. Ask the user only what cannot be observed.
+Read the repo's `CLAUDE.md` first. Answer from the codebase; ask the user only what cannot be observed.
 
 | Question | Where to look |
 |---|---|
-| **Surface**: what does a user touch (web UI, CLI, API, bot)? Pick the primary one, note the rest | routes, `bin`, README |
-| **Run**: how does it start locally? Ports, env vars, seed data, auth | `justfile`, package scripts, README. Prefer `just` recipes |
-| **Drive**: what harness already exists? | Playwright specs first, then curl-able endpoints, then a PTY for CLIs |
-| **Observe**: what evidence can be captured? | screenshots, response bodies, terminal transcripts, DB rows, logs |
-| **States**: which fixtures or flags switch a screen between empty, loading, error and populated? | fixture files, seed scripts, query params, feature flags |
-| **Isolate**: can a second instance run beside the user's (port, data dir)? | config, env |
+| What does a user touch? | routes, `bin`, bot handlers, plugin manifest, README |
+| How does it start? Ports, env vars, seed data | `justfile`, package scripts, README |
+| What harness already exists? | end-to-end specs, fixtures, test scripts |
+| Which states exist? | fixtures, flags, menus, error branches |
+| Can a second instance run beside the user's? | config, env: port, data dir |
+| Is `.claude/` ignored? | `git check-ignore -v .claude/skills/verify/SKILL.md` |
 
-| **Shared**: is `.claude/` gitignored? Do worktrees get the skill? | `.gitignore`, `git check-ignore -v .claude/skills/x` |
+Pick by what the user touches, and read that file before writing the driver:
 
-If the app does not build or start, stop and report that precisely. Do not generate a skill against a broken base.
+| Type | Recipe |
+|---|---|
+| Web app or static site | [references/web.md](references/web.md) |
+| Bot, API or worker | [references/service.md](references/service.md) |
+| Command-line tool | [references/cli.md](references/cli.md) |
+| Claude Code plugin | [references/plugin.md](references/plugin.md) |
 
-If `.claude/` is ignored, the skill would exist in one checkout only and never reach worktrees, where most work happens. Change the rule to `.claude/*` plus `!.claude/skills/`, and tell the user.
+If the project does not build or start on the untouched branch, stop and report exactly what failed. Do not generate a skill against a broken base, and do not mock around it.
 
-If no browser harness exists for a web app, give the skill folder its own `package.json` with Playwright, so the app's dependencies stay untouched. Do not drive the user's logged-in Chrome: verification must be repeatable without their session.
+## Step 2: Write the folder
 
-## Step 2: Write `.claude/skills/verify-<app>/SKILL.md`
+```
+.claude/skills/verify/
+  SKILL.md       launch, doctor, quick, full, evidence, report, limits
+  states.md      the state map, and the only list of rows
+  verify.*       the driver, in the repo's own language
+  contract.mjs   or contract.py, copied unchanged from assets/
+  watch-paths    one path prefix per line, "#" for comments
+```
 
-Frontmatter: `name: verify-<app>`, and a `description` that names the app, its surface and when to use it ("before claiming any UI change to <app> is done").
+Copy [assets/contract.mjs](assets/contract.mjs) or [assets/contract.py](assets/contract.py). Never write your own, and never edit the copy. It parses the map, picks the rows, checks flags, writes the report and sets the exit code. The driver supplies one function per row id, plus an optional `setup` that starts the server and returns its teardown.
 
-Sections, each filled with what Step 1 found. No placeholders.
+In `.gitignore`, add `.verify/`. If skills are ignored, un-ignore only this one, so other local skills stay private:
 
-- **Launch**: the exact command, how to tell the app is usable (not merely that a port answers), and teardown. Must work from an empty data dir, including migrations and seed.
-- **Doctor**: one read-only check that the instance is worth driving: process up, right build, port owned by this run.
-- **Drive**: the harness recipe with real routes, selectors and commands from this repo. Prefer roles, labels and data attributes over coordinates.
-- **Evidence**: what a proof contains and where it is saved (default `.verify/<date>-<slug>/`, gitignored).
-  - Web UI: a screenshot of every row in the state map at 390px and 1280px wide.
-  - Capture the action and the resulting state, not only the final screen.
-  - Check side effects (rows written, files created, messages sent) as well as what is visible.
-  - Use the real user path. No internal setters or test-only endpoints.
-- **Report**: the format in Step 5 below, copied in.
-- **Cleanup**: stop only what this run started. Never kill by process name. Never delete the evidence.
+```
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
+```
 
-Any helper script is executable, lives in the skill folder, and has its invocation shown in the skill body.
-
-### Driver script rules (learned on the first pilot)
-
-One script that launches, drives, captures and reports beats prose steps: the agent runs one command and pastes the report.
-
-- **Own the server.** Start the app on a dedicated port, refuse to run if that port already answers, stop only the process the script started.
-- **Fresh profile per state.** A new browser context for each state and width, so no state leaks into the next.
-- **Wait in assertions.** Check visibility with a waiting assertion, never an instant one. An instant check right after navigation reports a working screen as broken.
-- **Viewport screenshots, not full-page.** Fixed headers and action bars are painted across the middle of a full-page capture and look like layout bugs. Capture the viewport, plus a second shot scrolled to the end when the page scrolls.
-- **Fail on page errors.** An uncaught exception fails the row even when the assertions pass.
-- **Print what was not driven.** Rows the script cannot reach are listed in the script with their reason and printed under "Not verified" on every run, as are rows excluded by a filter.
-- **Look at the evidence.** After the proof run, open at least two screenshots. Passing assertions do not show a broken capture.
+Change no app code and add no app dependency. A harness dependency goes in the skill folder's own `package.json`, with its `node_modules` ignored.
 
 ## Step 3: Write the state map
 
-`.claude/skills/verify-<app>/states.md` is the list a proof must cover. One row per screen and state:
+`states.md` holds one table with exactly these columns. Drivers never repeat the list.
 
 ```markdown
-| Screen | State | How to reach it | Proves it works |
-|---|---|---|---|
-| /venues | populated | seed `fixtures/venues.json`, open `/venues` | 12 cards, each with image and price |
-| /venues | empty | start with `SEED=none`, open `/venues` | empty-state illustration and "Add venue" action |
-| /venues/:id | error | open `/venues/does-not-exist` | 404 page, link back to list |
+| Id | Surface | State | Touches | How to reach it | Proves it works | Not driven because |
+|---|---|---|---|---|---|---|
+| `home.smoke` | /venues | populated | `*` | open /venues with the seed | 12 cards with price | |
+| `venues.empty` | /venues | empty | src/venues/, src/shared/ | start with no seed | "Add venue" action | |
+| `venues.live` | /venues | real data source | src/venues/ | fetch from the live API | cards match the API | paid: calls the real API |
 ```
 
-Seed it from routes, fixtures, commands and menus. Include every fixture state that exists in the repo: those are the ones that get missed. For a CLI or API, rows are commands or endpoints with their main input classes.
+- **Touches**: comma-separated path prefixes from the repo root. `*` marks the smoke row, which always runs; at least one row needs it. Fill the rest from the imports of each surface.
+- **Not driven because**: empty when the row is driven. Start with `paid:` when `--paid` should unlock it.
+- Seed rows from routes, commands, handlers and fixtures, including empty and error states. Include every fixture state: those are the ones that get missed.
+- A row that cannot be driven stays, with the reason. Never drop a row to make a run pass.
 
-If a state cannot be reached with the current seed data, leave the row in and write the reason in the last column. Never drop a row to make a run pass.
+## The contract
 
-## Step 4: Prove it once
+| | Quick (`--quick`) | Full (no flag) |
+|---|---|---|
+| When | before a commit | before saying done, and before a PR |
+| Runs | rows whose Touches match the diff, plus smoke | every free row |
+| Budget | under 60 seconds | under 5 minutes |
 
-Run the generated skill end to end: launch, doctor, drive at least one screen in two different states, capture evidence, clean up. Then confirm the evidence still exists after cleanup.
+Flags: `--quick`, `--slug <name>`, `--only <text>`, `--paid`, `--doctor`. The driver handles `--doctor` itself (start, check the instance is worth driving, stop) and passes everything else to the contract.
 
-Fix what fails and run cleanup after every failed attempt. A generated skill that was never executed is a draft: say so and do not hand it over as finished.
+Exit codes: 0 all driven rows passed, 1 a row failed or has no driver, 2 could not run.
 
-If the proof ran against a stand-in (local stack in place of the deployed one), list each setup step the stand-in did that the real target will not.
+`.verify/<date>-<slug>/report.md` starts with `mode: quick`, `mode: full` or `mode: partial` (with `--only`), followed by `### Verified` (Id, State, Evidence) and `### Not verified` (Id, State, Reason). A changed file under `watch-paths` that no row covers is listed under Not verified. An interrupted run writes no report, so a Stop hook that reads it cannot accept half a run.
 
-## Step 5: Wire it in
+## Rules for every driver
+
+- **Go in where a user goes in**: a page, a command, an incoming message. Calling an internal function that skips that entry point is not verification, and neither are unit tests alone.
+- **Name every stand-in.** A faked far end (model, chat platform, API) appears in the evidence as `stand-in: <what>`, and the real one gets its own row under Not verified.
+- **Never** send a real message or email, deploy, write to a real database, or read `.env`.
+- **Paid or live rows** run only with `--paid`, and an agent passes it only after the user says yes.
+- **Fresh state for every row.** Use your own port, refuse one that already answers, and stop only processes the run started.
+- **Fail on uncaught errors**, even when the assertions pass.
+
+## Step 4: Write the generated SKILL.md
+
+Frontmatter: `name: verify`, and a `description` saying what the project is, what gets driven, and "Use before every commit (--quick) and before claiming work is done (full)".
+
+The first heading is `# Verify <app>`. Then, filled with what Step 1 found and no placeholders: setup, doctor, quick, full, evidence, report (paste `report.md`), limits, adding a row. Keep two habits from the built-in skill it replaces:
+
+- Start from the diff: say which rows it touches before running.
+- Try at least one thing off the happy path by hand, and report what happened.
+
+State these limits: it proves behaviour and coverage, not visual quality; the map goes stale, so a new route or command adds its row in the same change; uncovered files are found among uncommitted changes only, so run quick before committing.
 
 Add to the repo's `CLAUDE.md`:
 
 ```markdown
 ## Verification
 
-Before saying a change to the app is done, run the `verify-<app>` skill and report with its format. A screen or state without evidence is reported as not verified, never as done.
+Run the `verify` skill with `--quick` before a commit, and in full before saying work is done. Report with its report.md. A state without evidence is not verified.
 ```
 
-The report format the generated skill must use:
+## Step 5: Prove it
 
-```markdown
-### Verified
-| Screen | State | Width | Evidence |
-### Not verified
-| Screen | State | Reason |
-### Changed since last run
+Run all four in a clean checkout and keep the output for the PR body, or the commit message where there is no remote.
+
+1. **Full run**: exit 0, the time, the report. Open at least two pieces of evidence and look at them.
+2. **Quick run** after changing one watched file: the time and which rows ran.
+3. **Deliberate break** in the app: the right row is FAILED and the exit code is 1. Revert, and show the diff holds only skill files, `.gitignore` and docs.
+4. **Pickup**: a new session loads this skill, not the built-in one. This should print `# Verify <app>`:
+
+```bash
+claude -p "/verify Reply with only the first heading of this skill's instructions. Use no tools." --setting-sources project --model haiku --max-budget-usd 0.10
 ```
 
-`Not verified` is always printed, with "None" when empty.
-
-## Limits to state in the generated skill
-
-- It proves behaviour and coverage, not visual quality. For a redesign, follow it with a critique of the screenshots against the reference (`design:design-critique`).
-- The state map goes stale. When a route, fixture or command is added, the same change adds its row.
+Anything not run is listed as not verified. If a row fails because the app is wrong, report it and leave the app alone.
 
 ## Output
 
-Report to the user: the generated file paths, the state-map row count, what the proof run covered, and any row that could not be reached.
+Report the file paths, the row count, what each proof run showed, and every row not verified with its reason.
