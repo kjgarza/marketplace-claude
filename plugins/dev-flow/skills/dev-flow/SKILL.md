@@ -47,6 +47,7 @@ This skill orchestrates other skills. Installing it alone leaves dangling refere
 
 - `using-git-worktrees` skill — worktree off latest origin/main, one per ticket
 - Resuming an existing PR instead → freshness preflight first (`babysit-pr` Step 1b)
+- **Personal / solo repos: ask before creating a worktree.** If the user says "merge", "go to main" or "no PR", work on main (or the named branch) and merge directly in step 6; don't propose a PR instead. If a guard blocks the edit, print the exact command or diff for the user to run; don't leave the work stranded in a worktree
 
 ### 4. Build (pick by shape)
 
@@ -58,6 +59,8 @@ This skill orchestrates other skills. Installing it alone leaves dangling refere
 | Very wide/audit-grade, user opted into token cost | Workflow tool (multi-agent orchestration) |
 
 TDD applies in all cases: failing test before implementation code.
+
+**The plan file is the handoff.** After each task or milestone, tick it off in the plan and add a `Resume:` line (what is done, what is next, open decisions, the exact command to continue). A usage limit or context cut then costs a re-read of the plan, not a rebuild of state. No separate handoff file unless the work has no plan.
 
 ### 5. Verify
 
