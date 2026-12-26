@@ -107,6 +107,8 @@ Exit codes: 0 all driven rows passed, 1 a row failed or has no driver, 2 could n
 - **Go in where a user goes in**: a page, a command, an incoming message. Calling an internal function that skips that entry point is not verification, and neither are unit tests alone.
 - **Name every stand-in.** A faked far end (model, chat platform, API) appears in the evidence as `stand-in: <what>`, and the real one gets its own row under Not verified.
 - **Never** send a real message or email, deploy, write to a real database, or read `.env`.
+- **What is under test does not get your environment.** Pass it only the variables the driver names, plus a temporary `HOME`. An inherited variable can point a row at real data or a real account. A paid row that needs a login names the real `HOME` or key itself.
+- **A clean environment does not stop `.env` files.** Vite, Bun and others load the repo's own. Set a stand-in for each variable there that points at real data or a real account, since a variable already set wins (tested with Vite and Bun). Find the names in `.env.example` or the code, not in `.env`.
 - **Paid or live rows** run only with `--paid`, and an agent passes it only after the user says yes.
 - **Fresh state for every row.** Use your own port, refuse one that already answers, and stop only processes the run started.
 - **Fail on uncaught errors**, even when the assertions pass.

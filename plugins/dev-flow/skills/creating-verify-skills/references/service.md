@@ -5,6 +5,7 @@ The user's entry point is the incoming message or request. Build the real app in
 - **Temporary database per row**, migrated by the app's own migrations. Never open the project's data directory.
 - **Capture outgoing calls** at the last boundary the app offers: an API transformer, an injected client, a local fake server. Nothing may reach the real platform.
 - **Config from the driver**: dummy tokens and test ids. Never read `.env`.
+- **Empty the environment around the app.** It runs inside the driver, so it sees every variable unless the driver removes them. Load it only after that, with a dynamic `import()`. Restore them afterwards, because the contract runs `git`.
 - **Stub the model**, and give the real model its own `paid:` row.
 - **Check replies and rows written**, not only that no error was raised.
 - **Cover the refusals**: unknown sender, bad input, unconfigured feature.
@@ -20,20 +21,28 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runRows } from './contract.mjs'
-import { createApp } from '../../../src/app.js'
 
 const skillDir = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(skillDir, '../../..')
+
+const own = { ...process.env }
+const setEnv = (env) => {
+  for (const key of Object.keys(process.env)) delete process.env[key]
+  Object.assign(process.env, env)
+}
 
 const message = (id, input, check) => async (outDir) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'))
   const sent = []
   try {
+    setEnv({ PATH: own.PATH, HOME: dir }) // add the dummy config the app reads
+    const { createApp } = await import('../../../src/app.js')
     const app = await createApp({ db: path.join(dir, 'db.sqlite'), send: async (call) => sent.push(call) })
     await app.handle(input)
     check(sent, app)
     return `${id}.json (stand-in: captured outgoing calls, stub model)`
   } finally {
+    setEnv(own)
     fs.writeFileSync(path.join(outDir, `${id}.json`), JSON.stringify({ input, sent }, null, 2))
     fs.rmSync(dir, { recursive: true, force: true })
   }
