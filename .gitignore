@@ -21,6 +21,8 @@ backup-skills/
 # local
 CLAUDE.local.md
 .agents/
-.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
 .claude/worktrees/
 .claude/settings.local.json
+.verify/

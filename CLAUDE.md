@@ -58,6 +58,10 @@ plugins/<name>/                   ← Individual plugins
 Scheduled, hands-off runs of the productivity plugins live in [`automation/`](automation/) and
 install as macOS launchd agents that deliver results to Telegram. See [AUTOMATION.md](AUTOMATION.md).
 
+## Verification
+
+Run the `verify` skill with `--quick` before a commit, and in full before saying work is done. Report with its report.md. A state without evidence is not verified.
+
 ## Rules
 
 Avoid multiline `python -c`, `node -e`, `ruby -e`, or shell commands with quoted newlines and `#` comments.
