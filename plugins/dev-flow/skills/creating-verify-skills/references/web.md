@@ -10,7 +10,8 @@ Drive with Playwright from the skill folder's own `package.json`, so app depende
 - **Short timeouts.** Playwright waits 30 s per action by default, so one broken screen shared by many rows overruns the full-run budget.
 - **Keep the server's output** and print it when the server does not start. Without it, "could not run" says nothing about why.
 - **Viewport screenshots**, not full-page: a full-page capture paints fixed bars across the middle. Add a second shot scrolled to the end when the page scrolls.
-- **Fail on page errors.**
+- **Fail on page errors, console errors, and any request to your own server that fails or answers 400 or more.** A missing image, script or API route throws no page error. A lazy image is only requested once scrolled to, so scroll a long page first. A row that expects an error, such as an unknown URL, names it in `expected`.
+- **Build every variant.** For a site built once per theme or locale, build each into its own folder, serve the one the row names, and fail that variant's rows if its build fails.
 - **Reach states through the UI**: click, type, navigate. Setting storage or calling a test endpoint skips what the user does.
 - Recorded API responses are a stand-in: say so in the evidence.
 
@@ -54,7 +55,7 @@ async function setup() {
   return async () => { await browser.close(); server.kill() }
 }
 
-const view = (id, drive) => async (outDir) => {
+const view = (id, drive, { expected = [] } = {}) => async (outDir) => {
   const shots = []
   for (const [width, height] of [[390, 844], [1280, 900]]) {
     const context = await browser.newContext({ viewport: { width, height }, locale: LOCALE })
@@ -62,10 +63,17 @@ const view = (id, drive) => async (outDir) => {
     context.setDefaultNavigationTimeout(30000) // the first load compiles on demand
     const page = await context.newPage()
     const errors = []
-    page.on('pageerror', (e) => errors.push(e.message))
+    const note = (text) => { if (!expected.some((pattern) => pattern.test(text))) errors.push(text) }
+    const own = (url) => url.startsWith(BASE)
+    page.on('pageerror', (e) => note(`page error: ${e.message}`))
+    page.on('console', (m) => { if (m.type() === 'error') note(`console error: ${m.text()} ${m.location().url}`) })
+    page.on('response', (r) => { if (own(r.url()) && r.status() >= 400) note(`${r.status()} from ${r.url()}`) })
+    page.on('requestfailed', (r) => { // ERR_ABORTED is a request the page dropped by navigating away
+      if (own(r.url()) && r.failure()?.errorText !== 'net::ERR_ABORTED') note(`request failed: ${r.url()}`)
+    })
     try {
       await drive(page)
-      if (errors.length) throw new Error(`page error at ${width}px: ${errors[0]}`)
+      if (errors.length) throw new Error(`at ${width}px: ${errors[0]}`)
     } finally {
       shots.push(`${id}.${width}.png`) // taken on failure too
       await page.screenshot({ path: path.join(outDir, shots.at(-1)) })

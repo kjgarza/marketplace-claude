@@ -86,6 +86,7 @@ Change no app code and add no app dependency. A harness dependency goes in the s
 - **Shared code goes on every row that uses it**: entry point, router, state, storage, shared components, styles, config. A quick run picks rows by their own Touches only. A shared file listed on some rows but not all of them skips the others without a word, because one matching row is enough to count the file as covered. `*` on the smoke row covers nothing. Follow each surface's imports all the way down, not only its own folder.
 - **Not driven because**: empty when the row is driven. Start with `paid:` when `--paid` should unlock it.
 - Seed rows from routes, commands, handlers and fixtures, including empty and error states. Include every fixture state: those are the ones that get missed.
+- A build-time variant (theme, locale, feature flag) is its own app. Each surface it changes gets one row per variant, with ids ending `.<variant>`.
 - A row that cannot be driven stays, with the reason. Never drop a row to make a run pass.
 
 ## The contract
@@ -108,7 +109,8 @@ Exit codes: 0 all driven rows passed, 1 a row failed or has no driver, 2 could n
 - **Name every stand-in.** A faked far end (model, chat platform, API) appears in the evidence as `stand-in: <what>`, and the real one gets its own row under Not verified.
 - **Never** send a real message or email, deploy, write to a real database, or read `.env`.
 - **What is under test does not get your environment.** Pass it only the variables the driver names, plus a temporary `HOME`. An inherited variable can point a row at real data or a real account. A paid row that needs a login names the real `HOME` or key itself.
-- **A clean environment does not stop `.env` files.** Vite, Bun and others load the repo's own. Set a stand-in for each variable there that points at real data or a real account, since a variable already set wins (tested with Vite and Bun). Find the names in `.env.example` or the code, not in `.env`.
+- **A clean environment does not stop `.env` files.** Vite, Bun and others load the repo's own. Set a stand-in for each variable there that points at real data or a real account, since a variable already set wins (tested with Vite and Bun). Find the names in the code, where the variables are read: do not open `.env`, and read rules often block `.env.example` too.
+- **Run `just` with `--no-dotenv`.** A justfile with `set dotenv-load` reads `.env` from its folder or a parent, and `set dotenv-override` lets the file beat your stand-ins.
 - **Paid or live rows** run only with `--paid`, and an agent passes it only after the user says yes.
 - **Fresh state for every row.** Use your own port, refuse one that already answers, and stop only processes the run started.
 - **Fail on uncaught errors**, even when the assertions pass.
