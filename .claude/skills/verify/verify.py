@@ -94,7 +94,8 @@ def loads(plugin):
             log.run(["claude", "plugin", "marketplace", "add", str(ROOT)], env)
             log.run(["claude", "plugin", "install", plugin_id], env)
             listed = json.loads(log.run(["claude", "plugin", "list", "--json"], env).stdout)
-            log.expect([p["id"] for p in listed if p.get("enabled") and not p.get("errors")] == [plugin_id], "not installed cleanly")
+            ours = [p for p in listed if p["id"] == plugin_id]  # the list also holds built-in plugins
+            log.expect(bool(ours) and ours[0].get("enabled") and not ours[0].get("errors"), "not installed cleanly")
         return f"{log.name}: validated and installed by the claude CLI into an empty HOME"
 
     return drive
