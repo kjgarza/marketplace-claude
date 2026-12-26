@@ -1,6 +1,7 @@
 ---
 name: event-scout
-description: Use this agent when searching Berlin event websites for upcoming art and food events. This agent autonomously scrapes event sources, extracts content using Readability, and returns structured event data. Examples:
+description: |
+  Use this agent when searching Berlin event websites for upcoming art and food events. This agent autonomously scrapes event sources, extracts content using Readability, and returns structured event data. Examples:
 
   <example>
   Context: User wants to find events in Berlin for the upcoming week

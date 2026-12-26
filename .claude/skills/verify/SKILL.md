@@ -15,8 +15,6 @@ Start from the diff: run `git status`, find the rows in `states.md` whose Touche
 
 ## Run
 
-A full run on main exits 1 while `finanz-pilot.loads` and `berlin-events.loads` fail on faults in those plugins. Report them; do not edit the map to hide them.
-
 ```bash
 python3 .claude/skills/verify/verify.py --doctor          # map parses
 python3 .claude/skills/verify/verify.py --quick           # before a commit
