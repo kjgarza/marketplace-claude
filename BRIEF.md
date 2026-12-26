@@ -46,5 +46,5 @@ This repo serves G1 (agent engineering, see Kristian's goals): it is the best ca
 
 - Tasks: `task project:Dev.marketplace`, `task project:Dev.marketplace.evals`
 - Plugins: `plugins/`; marketplace manifest: `.claude-plugin/`
-- Verify: `claude plugin eval` per plugin. No verify skill yet.
+- Verify: the `verify` skill (`.claude/skills/verify/`); `claude plugin eval` per plugin runs in it as paid rows.
 - Related: the `dev-flow:creating-verify-skills` skill lives here
