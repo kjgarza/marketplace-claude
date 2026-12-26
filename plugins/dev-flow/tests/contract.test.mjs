@@ -133,6 +133,24 @@ test('setup failure exits 2 and creates no run folder', async () => {
 test('a setup that crashes is could not run, not a failed row', async () => {
   assert.equal((await run(repo(), [], { setup: async () => { throw new Error('server exited') } })).code, 2)
 })
+test('--doctor starts, stops and writes nothing', async () => {
+  const r = repo()
+  const calls = []
+  const { code } = await run(r, ['--doctor'], { setup: async () => { calls.push('up'); return () => calls.push('down') } })
+  assert.deepEqual([code, calls, fs.existsSync(path.join(r.root, '.verify'))], [0, ['up', 'down'], false])
+})
+test('a quick run keeps the full report of the same day', async () => {
+  const r = repo()
+  await run(r)
+  await runRows({ ...r, drivers, args: ['--quick'], log: () => {} })
+  const out = path.join(r.root, '.verify')
+  const modes = fs.readdirSync(out).map((d) => fs.readFileSync(path.join(out, d, 'report.md'), 'utf8').split('\n')[0])
+  assert.deepEqual(modes.sort(), ['mode: full', 'mode: quick'])
+})
+test('a second table or a detached row cannot run', () => {
+  assert.throws(() => parseStates(states + '\n' + states), CouldNotRun)
+  assert.throws(() => parseStates(states + '\n| a | b | c | d | e | f | g |\n'), CouldNotRun)
+})
 test('setup runs once and its teardown runs', async () => {
   const calls = []
   await run(repo(), [], { setup: async () => { calls.push('up'); return () => calls.push('down') } })

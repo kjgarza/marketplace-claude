@@ -65,4 +65,4 @@ const drivers = {
 process.exit(await runRows({ root, skillDir, drivers, args: process.argv.slice(2), setup }))
 ```
 
-For `--doctor`, before `runRows`: call `setup()`, print ok, run the teardown, exit 0; exit 2 if setup throws.
+`--doctor` runs `setup` and its teardown. If a server can answer while the app is broken, load a page in `setup` and throw `CouldNotRun` when it is not the app.

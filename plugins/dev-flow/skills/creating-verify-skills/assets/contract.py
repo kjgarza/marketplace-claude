@@ -27,7 +27,7 @@ class CouldNotRun(Exception):
 
 
 def parse_args(argv):
-    out = {"mode": "full", "slug": "run", "only": None, "paid": False, "doctor": False}
+    out = {"mode": "full", "slug": None, "only": None, "paid": False, "doctor": False}
     args = iter(argv)
     for arg in args:
         if arg == "--quick":
@@ -43,6 +43,9 @@ def parse_args(argv):
             out[arg[2:]] = value
         else:
             raise CouldNotRun(f"unknown flag {arg}")
+    # One folder per mode by default, so a quick or --only run keeps the day's full report.
+    if out["slug"] is None:
+        out["slug"] = "partial" if out["only"] else "quick" if out["mode"] == "quick" else "run"
     if not re.fullmatch(r"[A-Za-z0-9._-]+", out["slug"]):
         raise CouldNotRun('--slug may hold letters, digits, ".", "_" and "-" only')
     return out
@@ -78,6 +81,9 @@ def parse_states(markdown):
         if not row["id"] or any(r["id"] == row["id"] for r in rows):
             raise CouldNotRun(f"states.md line {i + 1}: missing or repeated Id")
         rows.append(row)
+    # A second table or a row after a blank line would be dropped without a word.
+    if any(l.strip().startswith("|") for l in lines[head + 2 + len(rows):]):
+        raise CouldNotRun("states.md must hold one unbroken table")
     return rows
 
 
@@ -144,19 +150,31 @@ def _read(path):
         raise CouldNotRun(f"cannot read {path}") from error
 
 
+def _start(setup):
+    """A server that does not start is "could not run", not a failed row."""
+    try:
+        return setup() if setup else None
+    except CouldNotRun:
+        raise
+    except Exception as error:
+        raise CouldNotRun(f"setup failed: {error}") from error
+
+
 def run_rows(root, skill_dir, drivers, args, setup=None, log=print):
     root, skill_dir = Path(root), Path(skill_dir)
     teardown = None
     try:
         opts = parse_args(args)
-        if opts["doctor"]:
-            raise CouldNotRun("--doctor is handled by the driver, before run_rows")
         rows = parse_states(_read(skill_dir / "states.md"))
         if not any("*" in r["touches"] for r in rows):
             raise CouldNotRun("states.md has no smoke row (Touches `*`)")
         unknown = [i for i in drivers if not any(r["id"] == i for r in rows)]
         if unknown:
             raise CouldNotRun("drivers without a row in states.md: " + ", ".join(unknown))
+        if opts["doctor"]:
+            teardown = _start(setup)
+            log("doctor: ok")
+            return 0
         watch = [l.strip() for l in _read(skill_dir / "watch-paths").splitlines()]
         watch = [l for l in watch if l and not l.startswith("#")]
         selection = select_rows(
@@ -166,14 +184,8 @@ def run_rows(root, skill_dir, drivers, args, setup=None, log=print):
         if not selection["run"]:
             raise CouldNotRun("no row selected to run")
 
-        if setup and any(r["id"] in drivers for r in selection["run"]):
-            # A server that does not start is "could not run", not a failed row.
-            try:
-                teardown = setup()
-            except CouldNotRun:
-                raise
-            except Exception as error:
-                raise CouldNotRun(f"setup failed: {error}") from error
+        if any(r["id"] in drivers for r in selection["run"]):
+            teardown = _start(setup)
 
         mode = "partial" if opts["only"] else opts["mode"]
         out_dir = root / ".verify" / f"{datetime.date.today().isoformat()}-{opts['slug']}"

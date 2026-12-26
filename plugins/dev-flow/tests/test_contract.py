@@ -165,6 +165,29 @@ class ContractTest(unittest.TestCase):
 
         self.assertEqual(self.run_in(self.repo(), setup=setup)[0], 2)
 
+    def test_doctor_starts_stops_and_writes_nothing(self):
+        root, calls = self.repo(), []
+
+        def setup():
+            calls.append("up")
+            return lambda: calls.append("down")
+
+        self.assertEqual(self.run_in(root, ["--doctor"], setup=setup)[0], 0)
+        self.assertEqual(calls, ["up", "down"])
+        self.assertFalse((root / ".verify").exists())
+
+    def test_a_quick_run_keeps_the_full_report_of_the_same_day(self):
+        root = self.repo()
+        self.run_in(root)
+        self.run_in(root, ["--quick"])
+        modes = sorted(p.read_text().splitlines()[0] for p in root.glob(".verify/*/report.md"))
+        self.assertEqual(modes, ["mode: full", "mode: quick"])
+
+    def test_a_second_table_or_a_detached_row_cannot_run(self):
+        for bad in (STATES + "\n" + STATES, STATES + "\n| a | b | c | d | e | f | g |\n"):
+            with self.assertRaises(CouldNotRun):
+                parse_states(bad)
+
     def test_setup_runs_once_and_its_teardown_runs(self):
         calls = []
 

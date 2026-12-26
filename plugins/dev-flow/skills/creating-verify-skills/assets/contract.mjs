@@ -18,7 +18,7 @@ const COLUMNS = ['Id', 'Surface', 'State', 'Touches', 'How to reach it', 'Proves
 export class CouldNotRun extends Error {}
 
 export function parseArgs(argv) {
-  const out = { mode: 'full', slug: 'run', only: null, paid: false, doctor: false }
+  const out = { mode: 'full', slug: null, only: null, paid: false, doctor: false }
   const value = (i) => {
     if (argv[i] === undefined || argv[i].startsWith('--')) throw new CouldNotRun(`${argv[i - 1]} needs a value`)
     return argv[i]
@@ -31,6 +31,8 @@ export function parseArgs(argv) {
     else if (argv[i] === '--only') out.only = value(++i)
     else throw new CouldNotRun(`unknown flag ${argv[i]}`)
   }
+  // One folder per mode by default, so a quick or --only run keeps the day's full report.
+  out.slug ??= out.only ? 'partial' : out.mode === 'quick' ? 'quick' : 'run'
   if (!/^[A-Za-z0-9._-]+$/.test(out.slug)) throw new CouldNotRun('--slug may hold letters, digits, ".", "_" and "-" only')
   return out
 }
@@ -52,6 +54,9 @@ export function parseStates(markdown) {
     if (!row.id || rows.some((r) => r.id === row.id)) throw new CouldNotRun(`states.md line ${i + 1}: missing or repeated Id`)
     rows.push(row)
   }
+  // A second table or a row after a blank line would be dropped without a word.
+  if (lines.slice(head + 2 + rows.length).some((l) => l.trim().startsWith('|')))
+    throw new CouldNotRun('states.md must hold one unbroken table')
   return rows
 }
 
@@ -108,27 +113,33 @@ function read(file) {
   }
 }
 
+// A server that does not start is "could not run", not a failed row.
+async function start(setup) {
+  try {
+    return await setup?.()
+  } catch (e) {
+    throw e instanceof CouldNotRun ? e : new CouldNotRun(`setup failed: ${String(e?.message ?? e).split('\n')[0]}`)
+  }
+}
+
 export async function runRows({ root, skillDir, drivers, args, setup, log = console.log }) {
   let teardown
   try {
     const opts = parseArgs(args)
-    if (opts.doctor) throw new CouldNotRun('--doctor is handled by the driver, before runRows')
     const rows = parseStates(read(path.join(skillDir, 'states.md')))
     if (!rows.some((r) => r.touches.includes('*'))) throw new CouldNotRun('states.md has no smoke row (Touches `*`)')
     const unknown = Object.keys(drivers).filter((id) => !rows.some((r) => r.id === id))
     if (unknown.length) throw new CouldNotRun(`drivers without a row in states.md: ${unknown.join(', ')}`)
+    if (opts.doctor) {
+      teardown = await start(setup)
+      log('doctor: ok')
+      return 0
+    }
     const watch = read(path.join(skillDir, 'watch-paths')).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
     const { run, skipped } = selectRows(rows, { ...opts, changed: changedFiles(root), watch })
     if (!run.length) throw new CouldNotRun('no row selected to run')
 
-    if (run.some((r) => drivers[r.id])) {
-      // A server that does not start is "could not run", not a failed row.
-      try {
-        teardown = await setup?.()
-      } catch (e) {
-        throw e instanceof CouldNotRun ? e : new CouldNotRun(`setup failed: ${String(e?.message ?? e).split('\n')[0]}`)
-      }
-    }
+    if (run.some((r) => drivers[r.id])) teardown = await start(setup)
 
     const mode = opts.only ? 'partial' : opts.mode
     const now = new Date()

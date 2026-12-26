@@ -7,7 +7,7 @@ description: This skill should be used when the user asks to "create a verify sk
 
 Generate `.claude/skills/verify/` in the current repo: a skill that lets any later agent prove the work by running it, and that defines what "every state" means for this project. Write for an agent arriving cold, mid-task.
 
-The name is exactly `verify`, one per repo, at the repo root. A repo skill with that name replaces the built-in `/verify`, and Claude is told to run it before committing. So leave it invocable by Claude: the generated frontmatter holds `name` and `description` only.
+The name is exactly `verify`, one per repo, at the repo root. A repo skill with that name replaces the built-in `/verify`, and Claude is told to run it before committing. So never set `disable-model-invocation` on the generated skill: Claude must be able to run it.
 
 For launching an app, build on the built-in `run-skill-generator` when it is available. This skill adds the state map, the two modes, the report and the contract.
 
@@ -48,7 +48,9 @@ If the project does not build or start on the untouched branch, stop and report 
 
 Copy [assets/contract.mjs](assets/contract.mjs) or [assets/contract.py](assets/contract.py). Never write your own, and never edit the copy. It parses the map, picks the rows, checks flags, writes the report and sets the exit code. The driver supplies one function per row id, plus an optional `setup` that starts the server and returns its teardown.
 
-In `.gitignore`, add `.verify/`. If skills are ignored, un-ignore only this one, so other local skills stay private:
+In `.gitignore`, add `.verify/`. If skills are ignored, un-ignore only this one, so other local skills stay private. Replace the old rule; lines added after it have no effect while its parent folder stays ignored.
+
+If the old rule ignored all of `.claude/`:
 
 ```
 .claude/*
@@ -56,6 +58,15 @@ In `.gitignore`, add `.verify/`. If skills are ignored, un-ignore only this one,
 .claude/skills/*
 !.claude/skills/verify/
 ```
+
+If it ignored only `.claude/skills/`:
+
+```
+.claude/skills/*
+!.claude/skills/verify/
+```
+
+Check both ways with `git check-ignore -v`: `verify/SKILL.md` is not ignored, and another skill still is.
 
 Change no app code and add no app dependency. A harness dependency goes in the skill folder's own `package.json`, with its `node_modules` ignored.
 
@@ -84,7 +95,7 @@ Change no app code and add no app dependency. A harness dependency goes in the s
 | Runs | rows whose Touches match the diff, plus smoke | every free row |
 | Budget | under 60 seconds | under 5 minutes |
 
-Flags: `--quick`, `--slug <name>`, `--only <text>`, `--paid`, `--doctor`. The driver handles `--doctor` itself (start, check the instance is worth driving, stop) and passes everything else to the contract.
+Flags: `--quick`, `--slug <name>`, `--only <text>`, `--paid`, `--doctor`. The driver passes them all to the contract. `--doctor` runs `setup` and its teardown and writes nothing, so put the check that the instance is worth driving inside `setup`. Without `--slug`, the folder is `run`, `quick` or `partial` by mode, so a quick run keeps the day's full report.
 
 Exit codes: 0 all driven rows passed, 1 a row failed or has no driver, 2 could not run.
 
